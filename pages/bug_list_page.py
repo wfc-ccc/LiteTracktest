@@ -35,11 +35,6 @@ import os
 import re
 import time
 
-from selenium.common.exceptions import StaleElementReferenceException, TimeoutException
-from selenium.webdriver.common.by import By
-from selenium.webdriver.common.keys import Keys
-from selenium.webdriver.support import expected_conditions as EC
-from selenium.webdriver.support.ui import WebDriverWait
 
 from pages.base_page import BasePage
 
@@ -80,70 +75,40 @@ OPTION_ALIASES = {
 class BugListPage(BasePage):
 
     # ================= 1. 顶部搜索区与操作 =================
-    INPUT_TITLE = (By.CSS_SELECTOR, ".search-form input[placeholder*='标题']")
-    SEARCH_SELECT = (
-        By.XPATH,
-        "//div[contains(@class,'search-form')]//label[contains(., '{label}')]"
-        "/following-sibling::div//div[contains(@class,'el-select')]",
-    )
-    SEARCH_TOOLBAR = (By.CSS_SELECTOR, ".search-toolbar")
-    SEARCH_FORM = (By.CSS_SELECTOR, ".search-form")
-    BTN_SEARCH = (
-        By.XPATH,
-        "//div[contains(@class,'search-form')]//button["
-        "contains(normalize-space(),'搜索') or contains(normalize-space(),'查询')]",
-    )
+    INPUT_TITLE = (".filter-form input[placeholder*='标题']")
+    SEARCH_SELECT = ("xpath=" + ("//form[contains(@class,'filter-form')]//label[contains(., '{label}')]"
+        "/following-sibling::div//div[contains(@class,'el-select')]"))
+    SEARCH_TOOLBAR = (".search-toolbar")
+    SEARCH_FORM = (".filter-form")
+    BTN_SEARCH = ("xpath=" + ("//form[contains(@class,'filter-form')]//button["
+        "contains(normalize-space(),'搜索') or contains(normalize-space(),'查询')]"))
     # Element Plus 把 type="primary" 渲染成 class，DOM 上没有 type='primary' 属性
-    BTN_SEARCH_FALLBACK = (By.CSS_SELECTOR, ".search-form .el-button--primary")
-    BTN_RESET = (
-        By.XPATH,
-        "//div[contains(@class,'search-form')]//button[contains(normalize-space(),'重置')]",
-    )
-    BTN_CREATE = (
-        By.XPATH,
-        "//div[contains(@class,'action-right')]//button[contains(normalize-space(), '提交缺陷')]",
-    )
-    OPTION_DROPDOWN = (
-        By.XPATH,
-        "//li[contains(@class,'el-select-dropdown__item')]//span[normalize-space()='{text}']",
-    )
+    BTN_SEARCH_FALLBACK = (".filter-form .el-button--primary")
+    BTN_RESET = ("xpath=" + ("//form[contains(@class,'filter-form')]//button[contains(normalize-space(),'重置')]"))
+    BTN_CREATE = ("xpath=" + ("//div[contains(@class,'page-actions')]//button[contains(normalize-space(), '提交缺陷')]"))
+    OPTION_DROPDOWN = ("xpath=" + ("//li[contains(@class,'el-select-dropdown__item')]//span[normalize-space()='{text}']"))
 
     # ================= 2. 表格区域 =================
-    ROW_TITLE = (By.XPATH, "//tr[.//td[normalize-space(.)='{title}']]")
-    ROW_ACTION_BTN = (
-        By.XPATH,
-        "//tr[.//td[normalize-space(.)='{title}']]//button[normalize-space(.)='{btn_text}']",
-    )
-    ROW_UPDATED_CLASS = (
-        By.XPATH,
-        "//tr[contains(@class,'bug-row--updated')][.//td[normalize-space(.)='{title}']]",
-    )
-    EMPTY_TEXT = (By.CSS_SELECTOR, ".el-table__empty-text")
+    ROW_TITLE = ("xpath=" + ("//tr[.//td[normalize-space(.)='{title}']]"))
+    ROW_ACTION_BTN = ("xpath=" + ("//tr[.//td[normalize-space(.)='{title}']]//button[normalize-space(.)='{btn_text}']"))
+    ROW_UPDATED_CLASS = ("xpath=" + ("//tr[contains(@class,'bug-row--updated')][.//td[normalize-space(.)='{title}']]"))
+    EMPTY_TEXT = (".el-table__empty-text")
 
     # ================= 3. 弹窗（通用） =================
-    DIALOG_CREATE_TITLE = (
-        By.XPATH,
-        "//div[contains(@class,'el-dialog')]//span[normalize-space()='提交缺陷']",
-    )
-    DIALOG_ASSIGN_TITLE = (
-        By.XPATH,
-        "//div[contains(@class,'el-dialog')]//span[normalize-space()='指派缺陷']",
-    )
-    DIALOG_CONTENT = (By.CSS_SELECTOR, ".el-dialog__body")
+    DIALOG_CREATE_TITLE = ("xpath=" + ("//div[contains(@class,'el-dialog')]//span[normalize-space()='提交缺陷']"))
+    DIALOG_ASSIGN_TITLE = ("xpath=" + ("//div[contains(@class,'el-dialog')]//span[normalize-space()='指派缺陷']"))
+    DIALOG_CONTENT = (".el-dialog__body")
 
     # 旧常量保留兼容；新逻辑走 form_fields 动态查询
-    DIALOG_INPUTS = (By.CSS_SELECTOR, ".el-dialog__body .el-input__inner")
-    DIALOG_TEXTAREAS = (By.CSS_SELECTOR, ".el-dialog__body textarea.el-textarea__inner")
-    DIALOG_SELECTS = (By.CSS_SELECTOR, ".el-dialog__body .el-select")
+    DIALOG_INPUTS = (".el-dialog__body .el-input__inner")
+    DIALOG_TEXTAREAS = (".el-dialog__body textarea.el-textarea__inner")
+    DIALOG_SELECTS = (".el-dialog__body .el-select")
 
-    BTN_AI_OPTIMIZE = (
-        By.XPATH,
-        "//button[contains(normalize-space(),'AI') and contains(normalize-space(),'润色')]",
-    )
-    UPLOAD_FILE_INPUT = (By.CSS_SELECTOR, ".el-dialog input[type='file']")
+    BTN_AI_OPTIMIZE = ("xpath=" + ("//button[contains(normalize-space(),'AI') and contains(normalize-space(),'润色')]"))
+    UPLOAD_FILE_INPUT = (".el-dialog input[type='file']")
 
-    BTN_DIALOG_SUBMIT = (By.CSS_SELECTOR, ".el-dialog__footer .el-button--primary")
-    BTN_DIALOG_CANCEL = (By.CSS_SELECTOR, ".el-dialog__footer .el-button--default")
+    BTN_DIALOG_SUBMIT = (".el-dialog__footer .el-button--primary")
+    BTN_DIALOG_CANCEL = (".el-dialog__footer .el-button--default")
     BTN_CREATE_SUBMIT = BTN_DIALOG_SUBMIT  # 兼容旧名
     BTN_CREATE_CANCEL = BTN_DIALOG_CANCEL  # 兼容旧名
 
@@ -153,27 +118,27 @@ class BugListPage(BasePage):
     @staticmethod
     def _title_of(dialog) -> str:
         for css in (".el-dialog__title", ".el-dialog__header"):
-            els = dialog.find_elements(By.CSS_SELECTOR, css)
+            els = dialog.find_elements(css)
             if not els:
                 continue
             try:
                 text = (els[0].text or "").strip()
-            except StaleElementReferenceException:
+            except Exception:
                 continue
             if text:
                 return text
         try:
-            return (dialog.text or "").strip()
-        except StaleElementReferenceException:
+            return (dialog.inner_text() or "").strip()
+        except Exception:
             return ""
 
     def visible_dialogs(self) -> list:
         out = []
-        for d in self.driver.find_elements(By.CSS_SELECTOR, ".el-dialog"):
+        for d in self.locs(".el-dialog"):
             try:
-                if d.is_displayed():
+                if d.is_visible():
                     out.append(d)
-            except StaleElementReferenceException:
+            except Exception:
                 continue
         return out
 
@@ -227,14 +192,14 @@ class BugListPage(BasePage):
         """
         out = []
         counters = {"select": 0, "input": 0, "textarea": 0}
-        for it in scope.find_elements(By.CSS_SELECTOR, ".el-form-item"):
+        for it in scope.find_elements(".el-form-item"):
             try:
-                labels = it.find_elements(By.CSS_SELECTOR, ".el-form-item__label")
+                labels = it.find_elements(".el-form-item__label")
                 label = self.norm_label(labels[0].text if labels else "")
 
-                sels = it.find_elements(By.CSS_SELECTOR, ".el-select")
-                tas = it.find_elements(By.CSS_SELECTOR, "textarea.el-textarea__inner")
-                ins = it.find_elements(By.CSS_SELECTOR, "input.el-input__inner")
+                sels = it.find_elements(".el-select")
+                tas = it.find_elements("textarea.el-textarea__inner")
+                ins = it.find_elements("input.el-input__inner")
 
                 if sels:
                     kind, el = "select", sels[0]
@@ -244,7 +209,7 @@ class BugListPage(BasePage):
                     kind, el = "input", ins[0]
                 else:
                     continue
-            except StaleElementReferenceException:
+            except Exception:
                 continue
 
             out.append(
@@ -316,11 +281,11 @@ class BugListPage(BasePage):
     def _dropdown_panel_visible(self) -> bool:
         """面板可见即算打开：有选项、空状态、或下拉容器本身"""
         for css in (DROPDOWN_ITEM, ".el-select-dropdown__empty", ".el-select-dropdown"):
-            for el in self.driver.find_elements(By.CSS_SELECTOR, css):
+            for el in self.locs(css):
                 try:
-                    if el.is_displayed():
+                    if el.is_visible():
                         return True
-                except StaleElementReferenceException:
+                except Exception:
                     continue
         return False
 
@@ -328,23 +293,21 @@ class BugListPage(BasePage):
         return self._dropdown_panel_visible()
 
     def _dropdown_empty_text(self) -> str:
-        for el in self.driver.find_elements(By.CSS_SELECTOR, ".el-select-dropdown__empty"):
+        for el in self.locs(".el-select-dropdown__empty"):
             try:
-                if el.is_displayed():
-                    return (el.text or "").strip()
-            except StaleElementReferenceException:
+                if el.is_visible():
+                    return (el.inner_text() or "").strip()
+            except Exception:
                 continue
         return ""
 
     def _select_input(self, select_el):
         """取下拉内部可输入的 input（filterable / remote 才有）"""
         try:
-            for inp in select_el.find_elements(
-                By.CSS_SELECTOR, "input.el-select__input, input.el-input__inner"
-            ):
-                if inp.is_displayed():
+            for inp in select_el.find_elements("input.el-select__input, input.el-input__inner"):
+                if inp.is_visible():
                     return inp
-        except StaleElementReferenceException:
+        except Exception:
             return None
         return None
 
@@ -353,7 +316,7 @@ class BugListPage(BasePage):
         try:
             inp.clear()
             if text:
-                inp.send_keys(text)
+                inp.fill(text)
             time.sleep(0.3)
             return True
         except Exception:
@@ -364,14 +327,14 @@ class BugListPage(BasePage):
         等待选项列表稳定：远程搜索要等接口回来。
         连续两次采样数量一致且非空即视为稳定；超时返回最后一次快照。
         """
-        driver = self.driver
+        driver = self.cond_driver()
         end = time.time() + budget
         last, stable, items = [], 0, []
         while time.time() < end:
             items = [
                 i
-                for i in driver.find_elements(By.CSS_SELECTOR, DROPDOWN_ITEM)
-                if i.is_displayed()
+                for i in driver.find_elements(DROPDOWN_ITEM)
+                if i.is_visible()
             ]
             if items and len(items) == len(last):
                 stable += 1
@@ -383,8 +346,8 @@ class BugListPage(BasePage):
             time.sleep(0.12)
         return [
             i
-            for i in driver.find_elements(By.CSS_SELECTOR, DROPDOWN_ITEM)
-            if i.is_displayed()
+            for i in driver.find_elements(DROPDOWN_ITEM)
+            if i.is_visible()
         ]
 
     def _dismiss_open_dropdown(self) -> None:
@@ -392,7 +355,7 @@ class BugListPage(BasePage):
         if not self._dropdown_panel_visible():
             return
         try:
-            self.driver.find_element(By.TAG_NAME, "body").send_keys(Keys.ESCAPE)
+            self.page.keyboard.press("Escape")
             time.sleep(0.15)
         except Exception:
             pass
@@ -405,26 +368,26 @@ class BugListPage(BasePage):
         """真实点击优先；stale 必须抛给上层重试，不能退化成 JS 点击"""
         try:
             el.click()
-        except StaleElementReferenceException:
+        except Exception:
             raise
         except Exception:
-            self.driver.execute_script("arguments[0].click();", el)
+            el.evaluate("node => node.click()")
 
     @staticmethod
     def _match_item(items, option_text: str):
         """精确 → 忽略大小写 → 包含 → 双向包含"""
-        target = next((i for i in items if (i.text or "").strip() == option_text), None)
+        target = next((i for i in items if (i.inner_text() or "").strip() == option_text), None)
         if target is not None:
             return target
         low = option_text.strip().lower()
-        target = next((i for i in items if (i.text or "").strip().lower() == low), None)
+        target = next((i for i in items if (i.inner_text() or "").strip().lower() == low), None)
         if target is not None:
             return target
-        target = next((i for i in items if option_text in (i.text or "")), None)
+        target = next((i for i in items if option_text in (i.inner_text() or "")), None)
         if target is not None:
             return target
         return next(
-            ((i for i in items if (i.text or "").strip() and (i.text or "").strip() in option_text)),
+            ((i for i in items if (i.inner_text() or "").strip() and (i.inner_text() or "").strip() in option_text)),
             None,
         )
 
@@ -458,19 +421,19 @@ class BugListPage(BasePage):
 
         option_text 写英文枚举（MEDIUM / SERIOUS）时自动映射成中文文案。
         """
-        driver = self.driver
+        driver = self.cond_driver()
         tried = candidates or self.option_candidates(option_text)
         keys = [k for k in (search_keys or []) if k]
 
         self._dismiss_open_dropdown()
-        driver.execute_script("arguments[0].scrollIntoView({block:'center'});", select_el)
+        select_el.evaluate("el => el.scrollIntoView({block: 'center'})")
 
-        wrappers = select_el.find_elements(By.CSS_SELECTOR, ".el-select__wrapper")
+        wrappers = select_el.find_elements(".el-select__wrapper")
         trigger = wrappers[0] if wrappers else select_el
         self._click_el(trigger)
 
         # 远程搜索初始可能是 0 条，所以等「面板出现」而不是「有选项」
-        WebDriverWait(driver, timeout).until(lambda d: self._dropdown_panel_visible())
+        self.wait_until(self._dropdown_panel_visible, timeout=timeout)
 
         inp = self._select_input(select_el)
 
@@ -511,30 +474,28 @@ class BugListPage(BasePage):
         if target is None:
             items = [
                 i
-                for i in driver.find_elements(By.CSS_SELECTOR, DROPDOWN_ITEM)
-                if i.is_displayed()
+                for i in driver.find_elements(DROPDOWN_ITEM)
+                if i.is_visible()
             ]
             empty = self._dropdown_empty_text()
             raise AssertionError(
                 f"下拉中没有 «{option_text}»（候选 {tried}，搜索词 {keys}）；"
-                f"可见选项 {len(items)} 项：{[(i.text or '').strip() for i in items][:10]}；"
+                f"可见选项 {len(items)} 项：{[(i.inner_text() or '').strip() for i in items][:10]}；"
                 f"下拉空状态提示：{empty or '无'}"
             )
 
         # ---- 点选：列表可能因过滤重渲染，允许重查 ----
         for attempt in range(3):
             try:
-                driver.execute_script(
-                    "arguments[0].scrollIntoView({block:'center'});", target
-                )
+                target.evaluate("el => el.scrollIntoView({block: 'center'})")
                 self._click_el(target)
                 break
-            except StaleElementReferenceException:
+            except Exception:
                 print(f"[BUG-SELECT] 选项第 {attempt + 1} 次 stale，重查列表")
                 items = [
                     i
-                    for i in driver.find_elements(By.CSS_SELECTOR, DROPDOWN_ITEM)
-                    if i.is_displayed()
+                    for i in driver.find_elements(DROPDOWN_ITEM)
+                    if i.is_visible()
                 ]
                 target, used = match(items)
                 if target is None:
@@ -545,11 +506,11 @@ class BugListPage(BasePage):
 
         if confirm:
             try:
-                WebDriverWait(driver, 5).until(lambda d: used in (select_el.text or ""))
-            except StaleElementReferenceException:
+                self.wait_until(lambda: used in (select_el.inner_text() or ""), timeout=5)
+            except Exception:
                 raise
-            except TimeoutException:
-                print(f"[BUG-SELECT] ⚠️ 未确认已选中 «{used}»，下拉框当前文本：{select_el.text!r}")
+            except Exception:
+                print(f"[BUG-SELECT] ⚠️ 未确认已选中 «{used}»，下拉框当前文本：{select_el.inner_text()!r}")
                 raise
         if used != option_text:
             print(f"[BUG-SELECT] ✅ 已选中 «{used}»（由 {option_text} 映射）")
@@ -584,7 +545,7 @@ class BugListPage(BasePage):
                     search_keys=search_keys,
                 )
                 return True
-            except StaleElementReferenceException as err:
+            except Exception as err:
                 last_err = err
                 print(
                     f"[BUG-SELECT] ⚠️ 第 {attempt}/{retries} 次 stale"
@@ -637,10 +598,10 @@ class BugListPage(BasePage):
 
     def set_text(self, el, value: str) -> None:
         """clear + send_keys，比 JS 赋值更能驱动 v-model"""
-        self.driver.execute_script("arguments[0].scrollIntoView({block:'center'});", el)
+        el.scroll_into_view_if_needed()
         el.click()
         el.clear()
-        el.send_keys(value)
+        el.fill(value)
 
     def set_field_text(
         self,
@@ -659,7 +620,7 @@ class BugListPage(BasePage):
             try:
                 self.set_text(field["el"], value)
                 return True
-            except StaleElementReferenceException as err:
+            except Exception as err:
                 last_err = err
                 print(
                     f"[BUG-FIELD] ⚠️ 第 {attempt}/{retries} 次 stale"
@@ -674,15 +635,15 @@ class BugListPage(BasePage):
     def open(self, project_id: int | None = None) -> None:
         path = f"/projects/{project_id}/bugs" if project_id else "/bugs"
         self.open_path(path)
-        print(f"[DEBUG-BUG-PAGE] 目标path={path}, 当前url={self.driver.current_url}")
-        WebDriverWait(self.driver, 20).until(EC.url_contains(path))
+        print(f"[DEBUG-BUG-PAGE] 目标path={path}, 当前url={self.page.url}")
+        self.wait_url(path, timeout=20)
         print("[DEBUG-BUG-PAGE] ✅ URL 跳转成功")
 
         self.visible(self.SEARCH_TOOLBAR, timeout=20)
         print("[DEBUG-BUG-PAGE] ✅ 搜索工具栏 .search-toolbar 已出现")
         try:
             self.visible(self.SEARCH_FORM, timeout=12)
-            print("[DEBUG-BUG-PAGE] ✅ .search-form 渲染完成")
+            print("[DEBUG-BUG-PAGE] ✅ .filter-form 渲染完成")
         except Exception:
             print("[DEBUG-BUG-PAGE] ⚠️ search-form 超时，继续（接口加载慢）")
         print("[DEBUG-BUG-PAGE] open() 页面基础容器就绪，结束")
@@ -696,28 +657,31 @@ class BugListPage(BasePage):
                 if not fallback_label:
                     return False
                 el = self.visible(
-                    (By.XPATH, self.SEARCH_SELECT[1].replace("{label}", fallback_label))
+                    self.SEARCH_SELECT.replace("{label}", fallback_label)
                 )
             else:
                 el = field["el"]
             try:
                 self.select_real(el, value)
                 return True
-            except StaleElementReferenceException:
+            except Exception:
                 print(f"[BUG-SEARCH] 第 {attempt + 1} 次 stale，重查搜索表单")
                 time.sleep(0.2)
         return False
 
     def wait_list_idle(self, timeout: float = 10.0) -> bool:
         """等表格 loading 遮罩消失（提交 / 搜索后列表重新加载时用）"""
-        driver = self.driver
+        driver = self.cond_driver()
         end = time.time() + timeout
         while time.time() < end:
-            masks = [
-                m
-                for m in driver.find_elements(By.CSS_SELECTOR, ".el-loading-mask")
-                if m.is_displayed()
-            ]
+            masks = []
+            for m in driver.find_elements(".el-loading-mask"):
+                try:
+                    if m.is_visible():
+                        masks.append(m)
+                except Exception:
+                    # 遮罩刚好在这一瞬间被移除，算已消失
+                    continue
             if not masks:
                 return True
             time.sleep(0.25)
@@ -732,8 +696,8 @@ class BugListPage(BasePage):
             print("[BUG-SEARCH] ⚠️ 文字定位未命中，退回 .el-button--primary")
             btn = self.clickable(self.BTN_SEARCH_FALLBACK, timeout=timeout)
         print(
-            f"[BUG-SEARCH] 按钮 displayed={btn.is_displayed()} enabled={btn.is_enabled()} "
-            f"text={btn.text.strip()!r}"
+            f"[BUG-SEARCH] 按钮 displayed={btn.is_visible()} enabled={btn.is_enabled()} "
+            f"text={btn.inner_text().strip()!r}"
         )
         self._click_el(btn)
         return btn
@@ -744,7 +708,7 @@ class BugListPage(BasePage):
         if title:
             el = self.visible(self.INPUT_TITLE, timeout=10)
             el.clear()
-            el.send_keys(title)
+            el.fill(title)
 
         if status:
             self.search_select(*KW_STATUS, value=status, fallback_label="状态")
@@ -762,7 +726,7 @@ class BugListPage(BasePage):
         return self.visible(self.EMPTY_TEXT).text.strip()
 
     def is_row_updated(self, title: str) -> bool:
-        loc = (self.ROW_UPDATED_CLASS[0], self.ROW_UPDATED_CLASS[1].replace("{title}", title))
+        loc = self.ROW_UPDATED_CLASS.replace("{title}", title)
         try:
             self.visible(loc, timeout=2)
             return True
@@ -771,12 +735,68 @@ class BugListPage(BasePage):
 
     def click_row_action(self, title: str, btn_text: str):
         loc = (
-            self.ROW_ACTION_BTN[0],
-            self.ROW_ACTION_BTN[1]
+            self.ROW_ACTION_BTN
             .replace("{title}", title)
-            .replace("{btn_text}", btn_text),
+            .replace("{btn_text}", btn_text)
         )
         self.click(loc)
+
+    # ---------- 报告类弹窗（修复报告 / 验证关闭 / 回归打回）通用读写 ----------
+    DIALOG_BODY_ITEM = ("xpath=" + ("//div[contains(@class,'el-form-item')]"
+                        "[.//label[contains(normalize-space(.), '{label}')]]"))
+
+    def click_dialog_radio(self, title_keyword: str, text_contains: str):
+        """点弹窗里的单选项，例如「验证关闭 · 提交测试报告」的「验证通过」"""
+        dialog = self.visible_dialog(title_keyword=title_keyword)
+        for radio in dialog.find_elements("xpath=" + (".//label[contains(@class,'el-radio')]")):
+            try:
+                if text_contains in (radio.inner_text() or ""):
+                    self._click_el(radio)
+                    print(f"[BUG-RADIO] 已选中「{radio.inner_text().strip()}」")
+                    return True
+            except Exception:
+                continue
+        raise AssertionError(f"弹窗「{title_keyword}」里没找到含「{text_contains}」的单选项")
+
+    def click_dialog_button(self, title_keyword: str, btn_text: str):
+        """按文案点弹窗底部按钮（提交修复报告 / 提交测试报告 / 确认打回）"""
+        self._dismiss_open_dropdown()  # 下拉没关会盖住按钮，点了没反应
+        dialog = self.visible_dialog(title_keyword=title_keyword)
+        btn = dialog.find_element("xpath=" + (f".//*[contains(@class,'el-dialog__footer')]//button[contains(normalize-space(.), '{btn_text}')]"))
+        self._click_el(btn)
+
+    def submit_action_dialog(self, title_keyword: str, btn_text: str, timeout: int = 15):
+        """提交报告类弹窗并等它关掉，顺带等列表刷新"""
+        dialog = self.visible_dialog(title_keyword=title_keyword)
+        errs = [
+            e.inner_text()
+            for e in dialog.find_elements(".el-form-item__error")
+            if e.is_visible()
+        ]
+        if errs:
+            raise AssertionError(f"「{title_keyword}」还有字段没填上：{errs}")
+        self.click_dialog_button(title_keyword, btn_text)
+        try:
+            self.wait_dialogs_closed(timeout=timeout, msg=f"弹窗「{title_keyword}」提交后未关闭")
+        except AssertionError:
+            # 弹窗没关通常是校验没过或者接口报错，把两种证据都带上，避免二次复跑定位
+            time.sleep(0.6)
+            dialog = self.visible_dialog(title_keyword=title_keyword)
+            errs = [
+                (e.inner_text() or "").strip()
+                for e in dialog.find_elements(".el-form-item__error")
+                if e.is_visible()
+            ]
+            toasts = [
+                (m.inner_text() or "").strip()
+                for m in self.locs(".el-message__content")
+                if m.is_visible()
+            ]
+            raise AssertionError(
+                f"弹窗「{title_keyword}」点「{btn_text}」后未关闭；"
+                f"校验错误={errs}；提示={toasts}"
+            )
+        self.wait_list_idle(10)
 
     # ===================================================================
     # 5. 新建缺陷弹窗
@@ -884,7 +904,7 @@ class BugListPage(BasePage):
                 if "is-loading" not in (btn.get_attribute("class") or ""):
                     print("[BUG-AI] ✅ 润色 loading 已结束")
                     return
-            except StaleElementReferenceException:
+            except Exception:
                 return
             time.sleep(0.3)
         print("[BUG-AI] ⚠️ 等待 loading 结束超时，继续")
@@ -893,23 +913,63 @@ class BugListPage(BasePage):
         abs_path = os.path.abspath(file_path)
         if not os.path.isfile(abs_path):
             raise FileNotFoundError(f"附件不存在：{abs_path}")
-        el = self.driver.find_element(*self.UPLOAD_FILE_INPUT)
-        el.send_keys(abs_path)
+        el = self.loc(self.UPLOAD_FILE_INPUT)
+        el.set_input_files(abs_path)
         print(f"[BUG-UPLOAD] ✅ 已选择文件：{abs_path}")
+
+    def upload_dialog_file(self, title_keyword: str, file_path: str, timeout: float = 20):
+        """在指定弹窗里上传一个附件。
+
+        「重新激活」后端强制要求 reopenAttachments 非空（@NotBlank），
+        前端表单不校验这一项，不传附件时接口会返回
+        「参数校验失败：证据附件不能为空」，弹窗不关、toast 一闪而过。
+        """
+        abs_path = os.path.abspath(file_path)
+        if not os.path.isfile(abs_path):
+            raise FileNotFoundError(f"附件不存在：{abs_path}")
+        dialog = self.visible_dialog(title_keyword=title_keyword)
+        inputs = dialog.find_elements("input[type='file']")
+        assert inputs, f"弹窗「{title_keyword}」里没有文件上传控件"
+        inputs[0].set_input_files(abs_path)
+        print(f"[BUG-UPLOAD] ✅ 弹窗「{title_keyword}」已选择文件：{abs_path}")
+
+        # 等上传结果落地：成功会冒出一个 el-upload-list__item，失败会弹 toast
+        end = time.time() + timeout
+        while time.time() < end:
+            try:
+                items = [
+                    i for i in dialog.find_elements(".el-upload-list__item")
+                    if i.is_visible()
+                ]
+            except Exception:
+                items = []
+            if items:
+                print(f"[BUG-UPLOAD] ✅ 上传完成，附件列表 {len(items)} 项")
+                return True
+            toasts = [
+                (m.inner_text() or "").strip()
+                for m in self.locs(".el-message__content")
+                if m.is_visible()
+            ]
+            if toasts and any("失败" in t or "错误" in t for t in toasts):
+                raise AssertionError(f"附件上传失败：{toasts}")
+            time.sleep(0.3)
+        raise AssertionError(f"附件上传 {timeout}s 内未完成：{abs_path}")
+
 
     def submit_create(self, timeout: int = 15):
         dialog = self.visible_dialog(title_keyword="提交缺陷")
         self._dismiss_open_dropdown()
 
         errs = [
-            e.text
-            for e in dialog.find_elements(By.CSS_SELECTOR, ".el-form-item__error")
-            if e.is_displayed()
+            e.inner_text()
+            for e in dialog.find_elements(".el-form-item__error")
+            if e.is_visible()
         ]
         if errs:
             raise AssertionError(f"提交前仍存在校验错误，说明有字段没填上：{errs}")
 
-        dialog.find_element(*self.BTN_DIALOG_SUBMIT).click()
+        dialog.find_element(self.BTN_DIALOG_SUBMIT).click()
         print("[BUG-SUBMIT] 已点击确定")
 
         self.wait_dialogs_closed(timeout=timeout, msg="提交后新建缺陷弹窗未关闭")
@@ -918,29 +978,61 @@ class BugListPage(BasePage):
 
     def cancel_create(self, timeout: int = 10):
         dialog = self.visible_dialog(title_keyword="提交缺陷")
-        dialog.find_element(*self.BTN_DIALOG_CANCEL).click()
+        dialog.find_element(self.BTN_DIALOG_CANCEL).click()
         self.wait_dialogs_closed(timeout=timeout, msg="取消后弹窗未关闭")
 
     # ===================================================================
     # 6. 指派缺陷弹窗
     # ===================================================================
     def open_assign_dialog(self, title: str):
-        self.click_row_action(title, "指派")
-        dialog = self.visible_dialog(title_keyword="指派缺陷")
-        print(
-            f"[BUG-ASSIGN] 指派弹窗已打开，字段清单："
-            f"{[(f['kind'], f['label']) for f in self.form_fields(dialog)]}"
-        )
-        return dialog
+        # 列表刚刷新完时行内按钮可能还在 loading 遮罩下，点一次没反应就重试
+        self.wait_list_idle(10)
+        last_err = None
+        for attempt in range(3):
+            try:
+                self.click_row_action(title, "指派")
+                dialog = self.visible_dialog(title_keyword="指派缺陷", timeout=8)
+                print(
+                    f"[BUG-ASSIGN] 指派弹窗已打开，字段清单："
+                    f"{[(f['kind'], f['label']) for f in self.form_fields(dialog)]}"
+                )
+                return dialog
+            except Exception as err:  # noqa: BLE001
+                last_err = err
+                print(f"[BUG-ASSIGN] ⚠️ 第 {attempt + 1}/3 次没打开指派弹窗：{type(err).__name__}: {err}")
+                self.close_poppers()
+                time.sleep(0.5)
+        raise AssertionError(f"点「指派」后没打开指派弹窗：{type(last_err).__name__}: {last_err}")
 
     def assign_to(self, assignee_name: str, dialog=None, timeout: int = 15):
         # dialog 参数保留兼容旧调用；实际每次都重新取可见弹窗
-        self.select_field("指派缺陷", *KW_ASSIGNEE, option=assignee_name, index=0)
+        self.select_field(
+            "指派缺陷", *KW_ASSIGNEE,
+            option=assignee_name, index=0,
+            search_keys=self.person_search_keys(assignee_name),
+        )
         self._dismiss_open_dropdown()
 
-        dialog = self.visible_dialog(title_keyword="指派缺陷")
-        dialog.find_element(*self.BTN_DIALOG_SUBMIT).click()
-        self.wait_dialogs_closed(timeout=timeout, msg="指派弹窗未关闭，指派可能失败")
+        # 点「确定」的瞬间弹窗会开始关闭，Selenium 常常在这里抛 stale。
+        # 那种情况其实是提交成功，所以先看「弹窗还在不在」，而不是立刻当失败重试。
+        for attempt in range(3):
+            try:
+                current = self.visible_dialog(title_keyword="指派缺陷", timeout=6)
+            except AssertionError:
+                print("[BUG-ASSIGN] 指派弹窗已关闭，视为提交完成")
+                break
+            try:
+                self._click_el(current.find_element(self.BTN_DIALOG_SUBMIT))
+            except Exception:
+                print("[BUG-ASSIGN] 点击瞬间弹窗重渲染（多半已提交），等它关闭")
+            try:
+                self.wait_dialogs_closed(timeout=timeout, msg="指派弹窗未关闭")
+                break
+            except AssertionError as err:
+                if attempt == 2:
+                    raise
+                print(f"[BUG-ASSIGN] ⚠️ 第 {attempt + 1}/3 次提交后弹窗未关，重试：{err}")
+                time.sleep(0.5)
         print(f"[BUG-ASSIGN] ✅ 已指派给 {assignee_name}")
 
     # ===================================================================
@@ -953,7 +1045,7 @@ class BugListPage(BasePage):
 
     def find_text_elements(self, text: str, exact: bool = True, timeout: float = 10) -> list:
         """按可见文本找元素（精确 > 包含），返回文档顺序的可见元素列表"""
-        driver = self.driver
+        driver = self.cond_driver()
         safe = (text or "").replace("'", "")
         if exact:
             xpath = f"//*[normalize-space()='{safe}']"
@@ -962,11 +1054,11 @@ class BugListPage(BasePage):
         end = time.time() + timeout
         while True:
             found = []
-            for el in driver.find_elements(By.XPATH, xpath):
+            for el in driver.find_elements("xpath=" + (xpath)):
                 try:
-                    if el.is_displayed():
+                    if el.is_visible():
                         found.append(el)
-                except StaleElementReferenceException:
+                except Exception:
                     continue
             if found or time.time() > end:
                 return found
@@ -992,8 +1084,8 @@ class BugListPage(BasePage):
             self.open_path("/projects")
 
         self.wait_list_idle(10)
-        WebDriverWait(self.driver, timeout).until(EC.url_contains("/projects"))
-        print(f"[BUG-PROJECT] 已进入项目中心：{self.driver.current_url}")
+        self.wait_url("/projects", timeout=timeout)
+        print(f"[BUG-PROJECT] 已进入项目中心：{self.page.url}")
         return True
 
     def open_project(self, project_name: str = "", project_id: int | None = None, timeout: int = 15) -> bool:
@@ -1028,7 +1120,7 @@ class BugListPage(BasePage):
                 return True
         raise AssertionError(
             f"项目页没有找到缺陷入口 {self.BUG_ENTRY_TEXTS}；"
-            f"当前 URL：{self.driver.current_url}"
+            f"当前 URL：{self.page.url}"
         )
 
     def detail_panel(self, timeout: float = 15):
@@ -1036,11 +1128,11 @@ class BugListPage(BasePage):
         end = time.time() + timeout
         while time.time() < end:
             for css in (".el-drawer", ".el-dialog"):
-                for el in self.driver.find_elements(By.CSS_SELECTOR, css):
+                for el in self.locs(css):
                     try:
-                        if el.is_displayed():
+                        if el.is_visible():
                             return el
-                    except StaleElementReferenceException:
+                    except Exception:
                         continue
             time.sleep(0.2)
         return None
@@ -1061,11 +1153,11 @@ class BugListPage(BasePage):
         while True:
             for text in texts:
                 xpath = f".//button[contains(normalize-space(), '{text}')]"
-                for btn in scope.find_elements(By.XPATH, xpath):
+                for btn in scope.find_elements("xpath=" + (xpath)):
                     try:
-                        if btn.is_displayed() and btn.is_enabled():
+                        if btn.is_visible() and btn.is_enabled():
                             return btn
-                    except StaleElementReferenceException:
+                    except Exception:
                         continue
             if time.time() > end:
                 return None
@@ -1073,16 +1165,16 @@ class BugListPage(BasePage):
 
     def _confirm_message_box(self):
         """Element Plus 的 MessageBox 二次确认"""
-        for box in self.driver.find_elements(By.CSS_SELECTOR, ".el-message-box"):
+        for box in self.locs(".el-message-box"):
             try:
-                if not box.is_displayed():
+                if not box.is_visible():
                     continue
-                for btn in box.find_elements(By.TAG_NAME, "button"):
-                    if btn.is_displayed() and any(
-                        k in (btn.text or "") for k in ("确定", "确认", "是", "OK")
+                for btn in box.find_elements("button"):
+                    if btn.is_visible() and any(
+                        k in (btn.inner_text() or "") for k in ("确定", "确认", "是", "OK")
                     ):
                         return btn
-            except StaleElementReferenceException:
+            except Exception:
                 continue
         return None
 
@@ -1092,16 +1184,16 @@ class BugListPage(BasePage):
         返回实际点到的按钮文案。
         """
         panel = self.detail_panel(timeout=6)
-        scope = panel if panel is not None else self.driver
+        scope = panel if panel is not None else self.cond_driver()
 
         btn = self.click_button_in(scope, *self.ACCEPT_BUTTON_TEXTS, timeout=timeout)
         if btn is None:
             visible_buttons = []
             try:
                 visible_buttons = [
-                    (b.text or "").strip()
-                    for b in scope.find_elements(By.TAG_NAME, "button")
-                    if b.is_displayed()
+                    (b.inner_text() or "").strip()
+                    for b in scope.find_elements("button")
+                    if b.is_visible()
                 ]
             except Exception:
                 pass
@@ -1110,13 +1202,13 @@ class BugListPage(BasePage):
                 f"现有按钮：{visible_buttons}"
             )
 
-        label = (btn.text or "").strip()
+        label = (btn.inner_text() or "").strip()
         print(f"[BUG-DETAIL] 点击「{label}」")
         self._click_el(btn)
 
         box = self._confirm_message_box()
         if box is not None:
-            print(f"[BUG-DETAIL] 二次确认「{(box.text or '').strip()}」")
+            print(f"[BUG-DETAIL] 二次确认「{(box.inner_text() or '').strip()}」")
             self._click_el(box)
 
         self.wait_list_idle(10)
@@ -1130,20 +1222,20 @@ class BugListPage(BasePage):
             return False
 
         for css in (".el-drawer__close-btn", ".el-dialog__headerbtn", ".el-drawer__headerbtn"):
-            for btn in panel.find_elements(By.CSS_SELECTOR, css):
+            for btn in panel.find_elements(css):
                 try:
-                    if btn.is_displayed():
+                    if btn.is_visible():
                         self._click_el(btn)
                         print("[BUG-DETAIL] 已点击关闭按钮")
                         break
-                except StaleElementReferenceException:
+                except Exception:
                     continue
             else:
                 continue
             break
         else:
             self._dismiss_open_dropdown()
-            self.driver.find_element(By.TAG_NAME, "body").send_keys(Keys.ESCAPE)
+            self.page.keyboard.press("Escape")
             print("[BUG-DETAIL] 未找到关闭按钮，改用 ESC")
 
         end = time.time() + timeout
@@ -1154,3 +1246,5 @@ class BugListPage(BasePage):
             time.sleep(0.25)
         print("[BUG-DETAIL] ⚠️ 详情弹窗未确认关闭")
         return False
+
+

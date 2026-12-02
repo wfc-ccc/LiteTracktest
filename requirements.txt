@@ -1,6 +1,6 @@
 pytest>=8.0
 requests>=2.31
-selenium>=4.11
+playwright>=1.40
 allure-pytest>=2.13
 PyYAML>=6.0
 pytest-xdist>=3.5

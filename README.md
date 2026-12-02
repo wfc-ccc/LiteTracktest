@@ -409,12 +409,13 @@ markers =
 
 ### 0. 前置条件
 
-- Python 3.10+、MySQL 8.x、Edge 浏览器
+- Python 3.10+、MySQL 8.x、Edge 浏览器（UI 层用 Playwright 驱动，不再需要 chromedriver）
 - 后端仓库（Spring Boot :8080）与前端仓库（Vite :5173）已就绪
 - 安装依赖：
 
 ```bash
 python -m pip install -r requirements.txt
+python -m playwright install chromium   # 装不上时可直接用系统 Edge，见第十四节
 ```
 
 ### 1. 启动后端（Spring Boot）
@@ -527,3 +528,242 @@ allure serve ./allure-results
 3. UI 用例禁止 `time.sleep()`，统一使用 `utils/waits.py`。
 4. 权限规则调整只改 `data/permission_matrix.yaml`。
 5. 提交前本地执行 `pytest testcases -v` 确保全绿。
+
+---
+
+## 十二、界面改版后的定位器对齐（2026-12）
+
+前端这一轮做了「整站页头统一 + 列表操作列居中 + 去 ID 列 + 统计口径调整」，
+原来写在 POM 里的 `.board-header__name` / `.search-form` / `.action-right` / `.page-table__pagination`
+等选择器在 DOM 里已经不存在，全部按真实结构替换（`pages/` 下 7 个文件）：
+
+| 页面 | 旧定位 | 现在的结构 | 新定位 |
+| --- | --- | --- | --- |
+| 全部列表页 | `.search-form` | `<form class="filter-form">` 套在 `.search-toolbar` 里 | `//form[contains(@class,'filter-form')]` |
+| 全部列表页 | `.action-right` | 页头右侧 `.page-actions` | `//div[contains(@class,'page-actions')]` |
+| 全部列表页 | `.page-table__pagination` | `PageTable.vue` 的分页容器 | `.data-table__pagination .el-pagination` |
+| 任务看板 | `.board-header__name` | 页头统一成 `.page-header` | `.page-title` |
+| 任务看板 | 详情抽屉 `.el-drawer__close-btn`、`drawer-footer__actions` | 详情改为居中弹窗，动作搬到列表「操作」列 | `.task-detail-dialog`、`.task-detail-dialog .el-dialog__headerbtn`、行内按钮文案「接受/提交/通过/驳回/阻塞/延期/恢复」 |
+| 项目列表 | 状态 `td[5]` | 去掉 ID 列后状态在第 4 列 | 按表头「状态」动态取列 |
+| 用户管理 | 状态 `fallback=5` | 去掉 ID 列后状态在第 4 列 | `column_index(..., fallback=4)` |
+| 统计报表 | `.stats-header__title`、`.stats-header .el-select` | 页头统一 | `.page-title`、`.page-header .el-select` |
+| 工作台 | `.el-col[1]/[2]` 里的 `tr` | 个人视角改成两张独立卡片，行是 `li.work-row--task/--bug` | `PERSONAL_TASK_ROW` / `PERSONAL_BUG_ROW`，`click_*_row` 两种结构都兼容 |
+
+配套的用例改动：
+
+- `test_ui_task_flow.py`：接受任务不再走「详情抽屉里的按钮」，改为点列表行内「接受」；
+  新增表头断言（有「任务描述」、没有「预计重启」）和描述列回显断言。
+- `test_ui_stats_report.py`：标题/卡片文案去掉「我的」（`缺陷状态分布`、`任务完成情况`、`近 7 天缺陷趋势`、`任务优先级分布`），
+  并断言页头那句「仅统计进行中的项目…」已删除。
+- `test_ui_knowledge_base.py`：`AI 可检索` 与 `AI可检索` 的差异是前端文案里的空格，改成去空白后比较。
+
+### 本机联调环境（env.yaml 的 `local`）
+
+```powershell
+# 后端：D:\std-code\qzsys\target\litetrack.jar，前端：npm run dev -- --port 5199
+$env:LITETRACK_ENV = "local"
+& "D:\Program Files\pythen12\python\python.exe" -m pytest testcases/ui -v --headless
+```
+
+`local` 档的 `api_base_url` 是 `http://localhost:8080`、`web_base_url` 是 `http://localhost:5199`，
+`db` 指向本机 `litetrack` 库；`dev` / `test` 两档保持原样（远端 `192.168.100.128`）。
+
+本轮 UI 用例本机实测：**32 条全绿**（统计 2、任务流转 2、权限 2、管理 2、缺陷 1、知识库 5、通知 1、登录 7、错误页 2、AI 助手 11），
+单条最慢的是 AI 助手（约 4 分 40 秒），UI 仍然建议串行。
+加上第十三节的全链路 E2E 后，本机实测为 **36 条全绿（498 秒）**。
+
+## 十三、零预置数据的全链路 E2E（2026-12）
+
+验收环境（虚拟机）里只预置了 `admin`，`pm01 / dev01 / qa01` 全都不存在，
+所以以前那种「靠预置角色账号跑 UI」的写法在那边一定跑不起来。这一轮做了两件事：
+
+1. `conftest.py` 增加 session 级 autouse 夹具 `ensure_accounts`：用 ADMIN 接口按用户名分页查，
+   缺谁就用 `POST /api/users` 建谁（密码 123456，只补缺不重复建），
+   并让 `auto_create_project`、`driver` 显式依赖它，保证「建号」一定早于任何角色登录。
+2. 新增 `testcases/ui/test_ui_e2e_delivery.py`：一条用例从「管理员建号」开始，把整条业务链走完，
+   自己造数、自己清理，可重复执行。
+
+### 链路与实现方式
+
+| 步骤 | 谁 | 怎么做 |
+| --- | --- | --- |
+| ① 建号 | ADMIN | 用户管理页「新建用户」×3（项目经理 / 开发 / 测试，账号名带随机后缀） |
+| ② 建项目 | 项目经理 | 项目页「新建项目」，成员选「开发 (开发)」「测试 (测试)」 |
+| ③ 分派任务 | 项目经理 | 项目看板「新建任务」×2，分别指派给开发、测试 |
+| ④ 开发完成 | 开发 → 经理 | 行内「接受」→「提交」（勾工时 + 可测版本说明）→ 经理「通过」 |
+| ⑤ 拒绝后重新分派 | 测试 → 经理 | 行内「拒绝」；看板没有改派入口，经理用 `PATCH /api/tasks/{id}/assign` 重新分派 |
+| ⑥ 阻塞 | 测试 | 行内「阻塞」，填原因 + 预计重启时间（el-date-picker 需键入后回车） |
+| ⑦ 提缺陷 | 测试 | 项目缺陷页「提交缺陷」，指派给开发 |
+| ⑧ 修复 | 开发 | 行内「修复」，填修复报告（根因 / 修复版本 / 自测结果） |
+| ⑨ 打回 + 再次指派 | 测试 | 行内「激活」→ 回归打回单（**证据附件必传**）→ 再「指派」给开发 |
+| ⑩ 二次修复 | 开发 | 同上，行内「修复」 |
+| ⑪ 关闭 | 测试 | 行内「关闭」→ 验证关闭报告（验证结果选「验证通过」+ 测试验证步骤） |
+| ⑫ 重启任务收口 | 测试 → 经理 | 「恢复」解除阻塞（回到待接受）→「接受」→「提交」→ 经理「通过」 |
+
+### 过程中踩到并已修掉的坑
+
+- **`el-dialog__footer` 是 `<footer>` 不是 `<div>`**：`//div[contains(@class,'el-dialog__footer')]` 一条都匹配不到，
+  新建项目点「确定」直接超时。改成 `//*[contains(@class,'el-dialog__footer')]`（项目页 / 看板 / 缺陷页三处都改了）。
+- **项目成员多选下拉会盖住「确定」**：选完成员后补发 ESC 并等 `.el-select-dropdown` 消失，提交改用 JS 点。
+- **打回单的证据附件**：后端 `BugReopenDTO.reopenAttachments` 是 `@NotBlank`，前端表单不校验这一项，
+  不传附件时接口返回「参数校验失败：证据附件不能为空」，弹窗不关、toast 一闪而过。
+  用例改成先 `upload_dialog_file("重新激活", data/uplodedata/知识库.txt)` 再提交。
+- **点「确定」的瞬间弹窗开始关闭**：Selenium 会抛 `StaleElementReferenceException`，但那其实是提交成功。
+  `assign_to` 改成「先看弹窗还在不在」，而不是把 stale 当失败重试。
+- **清理账号要先软删**：`DELETE /api/users/{id}/permanent` 对未进回收站的用户报 500，必须先 `delete` 再 `permanent_delete`。
+
+### 被测系统的一个缺陷（已修）
+
+任务状态机把 `REJECTED` 定为终态，原来 `PATCH /api/tasks/{id}/assign` 只改 `assignee_id`、**不复位状态**，
+被拒绝的任务会永远卡在「已拒绝」，新负责人连「接受」按钮都拿不到——「经理再次分派」在功能上是不可用的。
+现在 `TaskServiceImpl.assign` 里补了一句：目标状态是 `REJECTED` 时复位为 `TODO` 并清空拒绝原因。
+如果产品不希望这样改，需要给「重新分派」单开一个接口或加 UI 入口。
+
+### 旧后端的兜底（第 ⑤ 步）
+
+上面这个修复只在**本机新打的 jar** 里。如果被测环境（比如 `env.yaml` 的 `dev` 档 `192.168.100.128`）
+还跑着旧后端，第 ⑤ 步会卡在「已拒绝」，用例报 `assert '待接受' == '已拒绝'`。
+所以这一步做成了自适应：
+
+- 分派后用接口读一次状态，落回 `TODO` 就照常断言（新后端路径）；
+- 没落回 `TODO` 就打印 `[E2E] ⚠️ 重新分派后状态=REJECTED…`，改走「经理切回 PM 身份 → 行内『删除』被拒任务（删掉只有 PM/ADMIN 有）→ 重新建一条同标题任务指派给测试」继续跑；
+- 想强制某一种行为，设环境变量 `E2E_REDISPATCH=reassign`（没有复位就直接失败，用来卡投放质量）或 `E2E_REDISPATCH=recreate`（永远走删除重建）。
+
+顺带修掉一个通用 flake：`BugListPage.wait_list_idle` 里 `find_elements` 与 `is_displayed()` 之间
+遮罩可能正好被移除，抛 `StaleElementReferenceException`，现在逐元素 catch 掉、当作已消失。
+
+实测：本机（local，新 jar 走复位路径）1 passed 约 70 秒；`dev` 远端（旧 jar 走兜底路径）1 passed 约 67 秒。
+
+### 远端环境的另外两处兼容
+
+- **3306 不通**：`dev` 那台只开放了 80 端口，`db.fetch_task` 会报
+  `Can't connect to MySQL server ... (timed out)`。`test_ui_task_flow.py` 里加了个 `_fetch_task`：
+  先试直连库，连不上就打一行 warning 退回 `GET /api/tasks/{id}`，日志里会标 `来源=DB` 或 `来源=API`，
+  业务断言照旧执行。
+- **列表 loading 遮罩的 stale**：`BugListPage.search` 之后 `wait_list_idle` 会遍历 `.el-loading-mask`，
+  遮罩在 `find_elements` 与 `is_displayed()` 之间被移除时抛 `StaleElementReferenceException`，
+  现在逐元素 catch，视为已消失。
+- **AI 发送偶发不生效**：全量跑时 `AiAssistantPage.send` 偶发「点了发送、用户气泡没新增（0 条）」，
+  单跑或重跑都能过，判断是上一次操作的浮层刚消失把这一下点击吃掉了。
+  现在第一次等 10 秒没反应就补点一次发送按钮，再等满 timeout，日志里会打「补点」。
+
+### 两个档位的实测
+
+| 环境 | 后端 / 数据特点 | 全量 36 条结果 |
+| --- | --- | --- |
+| local（本机 8080 + 5199） | 新 jar（含 assign 复位修复）、3306 可直连 | 36 passed（本轮复核 614 秒，早前 498 秒） |
+| dev（192.168.100.128） | 旧 jar（走删除重建兜底）、3306 被防火墙挡（走接口校验） | 36 passed（593 秒） |
+
+E2E 单条本机实测：**1 passed，约 1 分钟**（含建号、建项目、12 步流转与清理）。
+
+
+## 十四、UI 层从 Selenium 迁移到 Playwright（2026-12）
+
+### 为什么换
+
+Selenium 那套跑 UI 有两个长期痛点：驱动版本必须跟浏览器一一对应（浏览器一升级就得换 driver），
+`find_element + WebDriverWait` 的 stale 问题也特别多（弹窗 destroy-on-close、遮罩被移除的瞬间都会抛）。
+Playwright 自带轮询等待（`expect`）、链式 `locator()`、失败自动截图，维护成本低一截。
+
+### 改了什么
+
+| 层 | 改法 |
+| --- | --- |
+| `conftest.py` | session 级 `sync_playwright()` 与 `browser`；每用例新建 `BrowserContext`（viewport 1440×900、locale zh-CN、default timeout 10s、navigation 30s）；`driver` / `logged_in_driver` 保留为指向同一个 `Page` 的别名，老用例不用全改 |
+| `pages/base_page.py` | `BasePage(page, base_url)`；选择器统一字符串（CSS 直写、XPath 加 `xpath=`），`to_selector()` 兼容 `(By, value)` 元组；helper：`open_path / loc / locs / locator / visible / clickable / click / js_click / type_text / fill_js / text_of / texts_of / count / exists / is_visible / wait_hidden / wait_url / press / wait_loading_gone` |
+| `utils/waits.py` | 全改 `expect` 版：`wait_for_element_visible / clickable / url_contains / first_displayed / invisible / not_disabled` |
+| `utils/table_utils.py` | 接收 `Page`；新增 `column_index_css / cell_text_text`，`column_index(..., keywords, fallback)` 支持多关键词 |
+| 页面对象 | `login_page`、`task_board_page`、`dashboard_page`、`project_manage_page`、`user_manage_page`、`layout_page`、`error_page` 与 `components/{navbar,sidebar,page_table}` 已原生化（`page.locator` / `expect`），不再有 `find_element`、`WebDriverWait` |
+| 用例层 | `test_login_flow`（`page.url`）、`test_ui_error_pages`（`goto / evaluate / screenshot`）、`test_ui_global_components`、`test_ui_permission_isolation`（token 用 `page.evaluate` 注入、按钮不存在用 `to_have_count(0)`）、`test_ui_bug_lifecycle` 均已切到 Playwright API |
+
+失败截图：用例失败时 `page.screenshot(path="screenshots/<用例>.png", full_page=True)` 并 attach 到 Allure。
+
+### 浏览器怎么来
+
+本机 `playwright install chromium` 下载会卡住（`%LOCALAPPDATA%\ms-playwright` 里只有 `__dirlock` 和 `.links`，
+没有浏览器目录），所以 `browser` fixture 做了回退：先按 `env.yaml` 的 `pw_browser`（默认 `chromium`）启动，
+失败就用系统 Edge 的 `channel="msedge"`。`env.yaml` 里可以加：
+
+```yaml
+pw_browser: msedge      # chromium | msedge
+pw_headless: false      # 想看着浏览器跑就设 false
+```
+
+有外网的 CI 机器正常 `playwright install chromium` 即可，不必依赖系统浏览器。
+
+### 迁移期踩到的坑（都已修）
+
+- **下拉选项不能取 `.first`**：Element Plus 的下拉面板重复挂 DOM，旧面板是 `display:none`，必须遍历匹配项挑「第一个可见的」。
+- **`loc()` 返回的是 `.first` 单元素**：要列表一律 `self.locator(x).all()` / `all_inner_texts()`。
+- **组合键必须一次按**：`Shift + Enter` 拼成 `press("Shift+Enter")`，分两次按会失效（Shift 单按无效、Enter 直接把消息发出去）。
+- **`fill()` 是覆盖语义**：短文本改用逐字符 `type()` 才能在光标处追加，只有长正文（知识库）才用 `fill()`。
+- **天生 `display:none` 的控件**：`el-upload` 的 `input[type=file]` 等不到可见，`visible()` 退化成「已挂载」；文件框走 `set_input_files()`。
+- **弹窗内的相对定位**：`.el-dialog input[type='file']` 在弹窗元素上按相对定位匹配不到（域内没有 `.el-dialog` 后代），先在弹窗内找 `input[type='file']`，找不到再用页面级带前缀写法。
+- **AI 历史抽屉的过渡动画**：点完历史条目抽屉会自动关，`history_open()` 在动画期仍为真，关闭后 3 秒没消失就补一次 `Escape`。
+
+### 当前状态
+
+- 代码里已无 `selenium` 的 import，`requirements.txt` 换成 `playwright>=1.40`。
+- 全量 UI 回归从「20 failed」收敛到 **5 failed / 31 passed / 1 skipped**，剩下 5 条的原因已定位并在代码里修掉：
+  1. `Shift+Enter` 换行被 `fill` 覆盖 → 短文本改追加输入；
+  2. 用例把仍是 `(By, value)` 元组的常量直接丢给 `page.locator()`（`Locator.first` 拼接触发 TypeError）→ 改用字符串选择器；
+  3. `table_utils.cell_element()` 返回原生 Locator、老页面接着调 `.find_element().text` → 改为返回 `Loc` 包装；
+  4. 项目管理页 / 用户管理页整体改原生（下拉挑可见项、`expect` 等弹窗、原生 setter 写 input）。
+
+### 回归结果（2026-12-02，dev 档 192.168.100.128，基座迁移阶段）
+
+第一轮全量：**3 failed / 33 passed**（679 秒）。三条失败都不是业务问题：
+
+1. `test_create_user_flow` / E2E：`select_real` 里 `expect(.el-select-dropdown__item.first).to_be_visible` 等的是
+   Element Plus 留在 DOM 里的**隐藏旧面板**，等 10 秒也等不到 → 改成只取 `:visible` 的选项再匹配；
+2. `test_notice_center_operations`：用例里引用了不存在的 `NOTICE_ITEM_TEXT` 常量；改成按 `.msg-item` 里的
+   `.msg-title`（源码里是 `span`，不是 `div`）精确匹配；收尾那行又把元组常量 `PANEL` 丢给 `page.locator()`，
+   换成 `.msg-panel` 字符串。
+
+修完后第二轮全量：**36 passed，617 秒**（login 7 / AI 11 / 缺陷生命周期 1 / E2E 1 / 错误页 2 / 公共组件 1 /
+知识库 5 / 管理 2 / 权限 2 / 统计 2 / 任务流转 2），单条最慢仍是 AI 助手那组。
+
+### 原生改写收口（2026-12-02 晚）
+
+`bug_list_page`、`bug_detail_page`、`stats_page`、`knowledge_base_page`、`ai_assistant_page`、
+`components/{ai_assistant,notice_center}` 这 7 个文件已全部改成原生写法：
+
+- 定位常量从 `(By, value)` 元组统一成字符串（CSS 直写，XPath 加 `xpath=` 前缀）；
+- `self.driver.find_element(s)` → `self.page.locator` / `self.locs()` / `self.loc()`；
+- `WebDriverWait + expected_conditions` → `expect()` / `self.wait_until(fn)` / `self.waiter(t).until(fn)`；
+- `Keys.ENTER` / 组合键 → `press("Enter")` / `press("Control+A")`；
+- `ActionChains(...).move_to_element(x).perform()` → `x.hover()`；
+- `send_keys(path)` → `set_input_files(path)`；`execute_script` → 元素 / 页面 `evaluate()`。
+
+`base_page.py` 为此补了四个非 selenium 的助手：`wait_until(fn, timeout, interval)`（轮询真值）、
+`pick_visible(locator)`（挑「当前可见的那一个」，避开 Element Plus 留在 DOM 里的隐藏旧面板）、
+`cond_driver()` + `waiter(timeout, poll)`（把 `lambda d: d.find_elements(...)` 这类老式条件回调
+接到只带查找能力的 `_CondDriver` 上，超时抛 `WaitTimeout`）。`_DriverShim` 与 `driver` 属性已删除。
+
+`utils/web_compat.py`（`By / Keys / WebDriverWait / EC / ActionChains`）已无任何引用，随本轮一起删除。
+
+### 原生改写后又踩的坑（都已修）
+
+- **`find_elements(*locator)` 的星号**：常量变字符串后 `*` 会把字符串拆成一个个字符，`.ai-fab` / `.knowledge-base`
+  永远等不到。pages 下所有 `find_element(s)(*` 都改成了直接传字符串，`Loc.find_element(s)` 同时接受字符串或元组。
+- **元组时代的下标残留**：`self.MSGBOX_BTN[1].format(text="确定")` 取到的是字符串第二个字符 `"p"`，拼出
+  `xpath=p`；`(self.ROW[0], self.ROW[1].replace(...))` 同理。改成对字符串常量直接 `.format` / `.replace`。
+- **回调签名冲突**：`wait_panel_width_stable` 里的 `_Stable.__call__(self, _driver)` 与 `wait_until(fn)` 的无参调用，
+  改成 `_driver=None`。
+- **条件回调里混进 `execute_script`**：`_CondDriver` 只提供查找能力，没有脚本能力，改成元素自身
+  `evaluate("el => el.scrollIntoView({block: 'center'})")`。
+- **`click_row_action` 拼错定位**：仍是 `(self.ROW_ACTION_BTN[0], self.ROW_ACTION_BTN[1]...)` 的写法，
+  定位串不对，报「这一行没有按钮「查看」，实际按钮：['查看', '删除']」。
+
+### 回归结果（原生改写后，2026-12-02 晚，dev 档 192.168.100.128）
+
+| 轮次 | 范围 | 结果 |
+| --- | --- | --- |
+| 第一轮 | 全量 36 条 | 8 failed / 17 passed / 11 errors（11 个 error 全是星号解包） |
+| 第二轮 | AI / 知识库 / 公共组件 / 缺陷生命周期 18 条 | 12 failed / 6 passed |
+| 第三轮 | 同上 18 条 | 3 failed / 15 passed（剩知识库的 `click_row_action` 定位） |
+| 单跑 | 知识库 5 条 | 5 passed |
+| 单跑 | 缺陷生命周期 + 公共组件 + AI 13 条 | 13 passed |
+| 全量 | 36 条 | **36 passed，680 秒** |
+
+单条最慢仍是 AI 助手那组（11 条占了约 6 分钟，含历史抽屉、附件预览等交互）。

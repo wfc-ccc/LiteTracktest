@@ -1,15 +1,8 @@
-"""统计报表页 POM。
+"""统计报表页 POM（Playwright）。
 
 源码是 src/views/stats/Stats.vue。
 ECharts 画在 Canvas 里，DOM 上读不到图里的数据，所以这层只负责：
 统计卡片 label/数值、图表卡片标题、无数据时的空状态。
-
-【本版说明：把用例里的辅助函数收进页面对象】
-- `norm()`           文本归一（去全部空白），标题比较统一走这里
-- `wait_chart_titles()`  等图表标题就绪并返回 list（原来散在用例里的 _wait_titles）
-- `check_titles()`   逐个精确比对标题，不做 `in`（避免「我的X」包含「X」的假阳性）
-- `check_cards()`    校验卡片 label 顺序 + 数值已渲染 + 数值形态，返回 {label: value}
-用例里只剩业务断言（比如「ADMIN 不该出现我的」）。
 
 【时序要点】`loading = ref(false)` 是初值，fetchAll() 开头才置 true，
 所以 open() 先用 wait_loading_cycle() 努力抓到遮罩出现→消失，
@@ -17,16 +10,9 @@ ECharts 画在 Canvas 里，DOM 上读不到图里的数据，所以这层只负
 """
 from __future__ import annotations
 
-from selenium.webdriver.common.by import By
-from selenium.webdriver.support.ui import WebDriverWait
-from selenium.common.exceptions import NoSuchElementException
+from playwright.sync_api import expect
 
 from pages.base_page import BasePage
-from utils.waits import (
-    wait_for_first_displayed,
-    wait_for_element_visible,
-    wait_for_element_invisible,
-)
 
 
 def _class_token(cls: str) -> str:
@@ -34,29 +20,34 @@ def _class_token(cls: str) -> str:
     return f"contains(concat(' ', normalize-space(@class), ' '), ' {cls} ')"
 
 
+CHART_CARD_XPATH = "xpath=./ancestor::div[{token}]"
+
+
 class StatsPage(BasePage):
     # ================= 元素定位器 =================
-    PAGE_TITLE = (By.CSS_SELECTOR, ".stats-header__title")
+    PAGE_TITLE = ".page-title"
 
     # 顶部项目选择器
-    PROJECT_SELECT = (By.CSS_SELECTOR, ".stats-header .el-select")
-    PROJECT_INPUT = (By.CSS_SELECTOR, ".stats-header .el-select input")
+    PROJECT_SELECT = ".page-header .el-select"
+    PROJECT_INPUT = ".page-header .el-select input"
     # 下拉面板（挂在 body 上）
-    PROJECT_OPTION = (By.XPATH, "//li[contains(@class,'el-select-dropdown__item')]//span[text()='{name}']")
+    PROJECT_OPTION = "xpath=//li[contains(@class,'el-select-dropdown__item')]//span[text()='{name}']"
 
     # 统计卡片：整词匹配 stat-card，label 精确匹配
-    STAT_CARD = (By.XPATH, f"//div[{_class_token('stat-card')}][.//div[normalize-space(text())='{{label}}']]")
-    STAT_CARD_ANY = (By.CSS_SELECTOR, ".stat-card")
-    STAT_LABEL = (By.CSS_SELECTOR, ".stat-card__label")
-    STAT_VALUE = (By.CSS_SELECTOR, ".stat-card__value")
-    STAT_PROGRESS = (By.CSS_SELECTOR, ".stat-card__progress .el-progress__text")
+    STAT_CARD = "xpath=//div[{token}][.//div[normalize-space(text())='{{label}}']]".format(
+        token=_class_token("stat-card")
+    )
+    STAT_CARD_ANY = ".stat-card"
+    STAT_LABEL = ".stat-card__label"
+    STAT_VALUE = ".stat-card__value"
+    STAT_PROGRESS = ".stat-card__progress .el-progress__text"
 
     # 图表卡片
-    CHART_HEADERS = (By.CSS_SELECTOR, ".chart-card .el-card__header")
-    CHART_EMPTY = (By.CSS_SELECTOR, ".chart-box__empty .el-empty__description")
+    CHART_HEADERS = ".chart-card .el-card__header"
+    CHART_EMPTY = ".chart-box .el-empty__description"
 
     # 通用 loading 遮罩
-    LOADING_MASK = (By.CSS_SELECTOR, ".el-loading-mask")
+    LOADING_MASK = ".el-loading-mask"
 
     # ================= 文本归一 =================
     @staticmethod
@@ -72,39 +63,27 @@ class StatsPage(BasePage):
     def open(self, timeout: float = 20) -> None:
         """打开统计报表页。
 
-        不硬等 .stats-header__title（万一类名变了会污染所有用例），
+        不硬等 .page-title（万一类名变了会污染所有用例），
         只要是「标题 或 任意一张卡片」出现，就认为页面进来了。
         """
         self.open_path("/stats")
-
-        def _ready(driver):
-            for loc in (self.PAGE_TITLE, self.STAT_CARD_ANY):
-                try:
-                    if driver.find_elements(*loc):
-                        return True
-                except Exception:
-                    continue
-            return False
-
-        try:
-            WebDriverWait(self.driver, timeout, poll_frequency=0.3,
-                          ignored_exceptions=(NoSuchElementException,)).until(_ready)
-        except Exception:
-            raise AssertionError(
-                f"打开统计页后 {timeout}s 内既没有 .stats-header__title 也没有 .stat-card，"
-                f"当前 URL={self.driver.current_url}——检查 StatsPage.open 的路径是不是 /stats"
-            )
+        self.wait_until(
+            lambda: self.count(self.PAGE_TITLE) > 0 or self.count(self.STAT_CARD_ANY) > 0,
+            timeout=timeout,
+            interval=0.3,
+            message=(
+                f"打开统计页后 {timeout}s 内既没有 .page-title 也没有 .stat-card，"
+                f"当前 URL={self.page.url}——检查 StatsPage.open 的路径是不是 /stats"
+            ),
+        )
         self.wait_loading_cycle()
 
     def wait_loading_off(self, timeout: float = 20) -> None:
         """等 v-loading 遮罩撤掉（没有遮罩时立刻返回）。"""
-        def _gone(driver):
-            masks = driver.find_elements(*self.LOADING_MASK)
-            return all(not m.is_displayed() for m in masks)
-
         try:
-            WebDriverWait(self.driver, timeout, poll_frequency=0.3,
-                          ignored_exceptions=(NoSuchElementException,)).until(_gone)
+            expect(self.page.locator(f"{self.LOADING_MASK}:visible")).to_have_count(
+                0, timeout=timeout * 1000
+            )
         except Exception:
             print(f"[STATS] ⚠️ loading 遮罩 {timeout}s 内没消失，继续往下走")
 
@@ -116,24 +95,34 @@ class StatsPage(BasePage):
         抓不到（接口太快）就直接返回，交给 wait_stats_stable 的多轮采样兜底。
         """
         try:
-            WebDriverWait(self.driver, appear_timeout, poll_frequency=0.1).until(
-                lambda d: any(m.is_displayed() for m in d.find_elements(*self.LOADING_MASK))
+            self.wait_until(
+                lambda: self.count(f"{self.LOADING_MASK}:visible") > 0,
+                timeout=appear_timeout,
+                interval=0.1,
             )
-        except Exception:
+        except AssertionError:
             return
         self.wait_loading_off(timeout=timeout)
 
     def select_project(self, project_name: str) -> None:
-        """切换顶部项目筛选下拉框"""
+        """切换顶部项目筛选下拉框（只列出进行中的项目）"""
         self.click(self.PROJECT_SELECT)
-        option_loc = (self.PROJECT_OPTION[0], self.PROJECT_OPTION[1].replace("{name}", project_name))
-        wait_for_first_displayed(self.driver, option_loc).click()
+        expr = self.PROJECT_OPTION.replace("{name}", project_name)
+        self.pick_visible(expr).click()
         # 下拉收起，再等数据重新渲染
         try:
-            wait_for_element_invisible(self.driver, (By.CSS_SELECTOR, ".el-select-dropdown"), 5)
+            expect(self.page.locator(".el-select-dropdown:visible")).to_have_count(
+                0, timeout=5_000
+            )
         except Exception:
             pass
         self.wait_loading_cycle()
+
+    def get_page_desc(self) -> str:
+        """页头说明文案；说明已经被删掉时返回空串（不抛异常）。"""
+        if not self.is_visible(".page-desc", timeout=2):
+            return ""
+        return self.text_of(".page-desc", timeout=2)
 
     # ================= 卡片读取 =================
     def get_stat_value(self, label: str, timeout: float = 10, wait_loading: bool = True) -> str:
@@ -143,38 +132,35 @@ class StatsPage(BasePage):
             get_stat_value("任务完成率") -> "50%"（百分比卡走 el-progress 的文本）
         取不到返回空串（交给 check_cards 断言，报错信息里会带卡片原文）。
 
-        wait_loading=False 用于轮询采样时跳过遮罩等待，避免每次采样都等 5s。
+        wait_loading=False 用于轮询采样时跳过遮罩等待。
         """
         if wait_loading:
             self.wait_loading_off(timeout=5)
 
-        card_loc = (self.STAT_CARD[0], self.STAT_CARD[1].replace("{label}", label))
-        card_el = self.visible(card_loc, timeout=timeout)
-
-        try:
-            txt = (card_el.find_element(*self.STAT_VALUE).text or "").strip()
-            if txt:
-                return txt
-        except Exception:
-            pass
-
-        try:
-            txt = (card_el.find_element(*self.STAT_PROGRESS).text or "").strip()
-            if txt:
-                return txt
-        except Exception:
-            pass
+        card = self.visible(self.STAT_CARD.replace("{label}", label), timeout=timeout)
+        for sub in (self.STAT_VALUE, self.STAT_PROGRESS):
+            loc = card.locator(sub).first
+            try:
+                if loc.count():
+                    txt = loc.inner_text().strip()
+                    if txt:
+                        return txt
+            except Exception:
+                continue
 
         print(f"[STATS] ⚠️ 卡片「{label}」里没找到 .stat-card__value / .el-progress__text，"
-              f"卡片原文 = {(card_el.text or '').strip()!r}")
+              f"卡片原文 = {(card.inner_text() or '').strip()!r}")
         return ""
 
     def get_card_labels(self) -> list:
         """所有统计卡片的 label，按页面顺序。"""
         labels = []
-        for el in self.driver.find_elements(*self.STAT_CARD_ANY):
+        for el in self.page.locator(self.STAT_CARD_ANY).all():
+            loc = el.locator(self.STAT_LABEL).first
+            if not loc.count():
+                continue
             try:
-                t = (el.find_element(*self.STAT_LABEL).text or "").strip()
+                t = loc.inner_text().strip()
             except Exception:
                 continue
             if t:
@@ -198,30 +184,27 @@ class StatsPage(BasePage):
         为什么不只靠遮罩：`loading = ref(false)` 是初值，fetchAll() 开头才置 true，
         页面刚就绪时遮罩可能还没出现，「等遮罩消失」会秒过、读到 overview 的初始 0。
         也不靠「两次一致」——两次都在 API 返回前采样就都是 0，一样会骗过判定。
-        连续 3 次（约 1.5s）既不用 sleep，也给了本地接口足够的返回时间。
         """
-        last: dict = {}
-        streak = 0
+        state = {"last": {}, "streak": 0}
 
-        def _probe(_driver):
-            nonlocal last, streak
+        def _probe():
             cur = self._read_all_values(labels)
             complete = bool(cur) and all(v not in ("", "<取不到>") for v in cur.values())
-            if complete and cur == last:
-                streak += 1
-                if streak >= stable_rounds:
+            if complete and cur == state["last"]:
+                state["streak"] += 1
+                if state["streak"] >= stable_rounds:
                     return cur
             else:
-                streak = 0
-            last = cur
+                state["streak"] = 0
+            state["last"] = cur
             return False
 
         try:
-            return WebDriverWait(self.driver, timeout, poll_frequency=poll).until(_probe)
-        except Exception:
+            return self.wait_until(_probe, timeout=timeout, interval=poll)
+        except AssertionError:
             print(f"[STATS] ⚠️ 卡片数值 {timeout}s 内没稳定（连续 {stable_rounds} 次一致才算稳定），"
-                  f"最后一次 = {last}")
-            return last
+                  f"最后一次 = {state['last']}")
+            return state["last"]
 
     def check_cards(self, expected_labels: list, percent_labels: list = ()) -> dict:
         """校验卡片：label 顺序、数值已渲染、数值形态。
@@ -254,11 +237,10 @@ class StatsPage(BasePage):
     # ================= 图表标题 =================
     def get_chart_titles(self) -> list:
         """获取所有图表卡片标题（已去空白、已过滤空标题）。"""
-        elements = self.driver.find_elements(*self.CHART_HEADERS)
         titles = []
-        for el in elements:
+        for el in self.page.locator(self.CHART_HEADERS).all():
             try:
-                t = (el.text or "").strip()
+                t = el.inner_text().strip()
             except Exception:
                 continue
             if t:
@@ -280,21 +262,16 @@ class StatsPage(BasePage):
         所以标题几乎立刻可读；这里显式等待是为了扛住路由切换/慢首屏。
         超时也返回 list（可能是空/不足），让后续断言给出可读原因，而不是 IndexError。
         """
-        def _probe(_driver):
-            try:
-                titles = self.get_chart_titles() or []
-            except Exception:
-                return False
-            return titles if len(titles) >= need else False
-
         try:
-            return list(WebDriverWait(self.driver, timeout, poll_frequency=0.3).until(_probe))
-        except Exception:
-            try:
-                got = list(self.get_chart_titles() or [])
-            except Exception as e:
-                got = []
-                print(f"[STATS] ⚠️ get_chart_titles 抛异常：{type(e).__name__}: {e}")
+            return list(
+                self.wait_until(
+                    lambda: (lambda t: t if len(t) >= need else False)(self.get_chart_titles()),
+                    timeout=timeout,
+                    interval=0.3,
+                )
+            )
+        except AssertionError:
+            got = self.get_chart_titles() or []
             print(f"[STATS] ⚠️ {timeout}s 内只拿到 {len(got)} 个标题：{got}")
             return got
 
@@ -317,16 +294,16 @@ class StatsPage(BasePage):
 
     def is_chart_empty(self, index: int) -> bool:
         """判断第 N 个图表（0 基）是否显示「暂无数据」。"""
-        try:
-            headers = self.driver.find_elements(*self.CHART_HEADERS)
-            if index >= len(headers):
-                return False
-            parent = headers[index].find_element(
-                By.XPATH, f"./ancestor::div[{_class_token('chart-card')}]")
-            empty_el = parent.find_element(*self.CHART_EMPTY)
-            return empty_el.is_displayed() and "暂无数据" in (empty_el.text or "")
-        except Exception:
+        headers = self.page.locator(self.CHART_HEADERS).all()
+        if index >= len(headers):
             return False
+        card = headers[index].locator(
+            "xpath=./ancestor::div[{}]".format(_class_token("chart-card"))
+        ).first
+        empty = card.locator(self.CHART_EMPTY).first
+        if not empty.count() or not empty.is_visible():
+            return False
+        return "暂无数据" in (empty.inner_text() or "")
 
     # ================= 排查用 =================
     def debug_dump(self) -> dict:
@@ -335,23 +312,24 @@ class StatsPage(BasePage):
         用法：print(stats_page.debug_dump())
         """
         cards = []
-        for el in self.driver.find_elements(*self.STAT_CARD_ANY):
-            try:
-                label = (el.find_element(*self.STAT_LABEL).text or "").strip()
-            except Exception:
-                label = "<无 .stat-card__label>"
+        for el in self.page.locator(self.STAT_CARD_ANY).all():
+            label_loc = el.locator(self.STAT_LABEL).first
+            label = label_loc.inner_text().strip() if label_loc.count() else "<无 .stat-card__label>"
             value = ""
             for sub in (self.STAT_VALUE, self.STAT_PROGRESS):
+                loc = el.locator(sub).first
+                if not loc.count():
+                    continue
                 try:
-                    value = (el.find_element(*sub).text or "").strip()
-                    if value:
-                        break
+                    value = loc.inner_text().strip()
                 except Exception:
                     continue
-            cards.append({"label": label, "value": value, "raw": (el.text or "").strip()})
+                if value:
+                    break
+            cards.append({"label": label, "value": value, "raw": (el.inner_text() or "").strip()})
 
         dump = {
-            "url": self.driver.current_url,
+            "url": self.page.url,
             "page_title": self._safe_text(self.PAGE_TITLE),
             "cards": cards,
             "chart_titles": self.get_chart_titles(),
@@ -361,6 +339,6 @@ class StatsPage(BasePage):
 
     def _safe_text(self, locator) -> str:
         try:
-            return (self.visible(locator, timeout=3).text or "").strip()
+            return (self.visible(locator, timeout=3).inner_text() or "").strip()
         except Exception:
             return "<取不到>"

@@ -1,4 +1,4 @@
-"""全局夹具：HTTP 会话、多角色 Token、项目自动创建&清理、任务造数、Chrome/Edge 驱动、失败截图。"""
+"""全局夹具：HTTP 会话、多角色 Token、项目自动创建&清理、任务造数、Playwright 浏览器、失败截图。"""
 from __future__ import annotations
 
 import uuid
@@ -6,6 +6,7 @@ import uuid
 import allure
 import pytest
 import requests
+from playwright.sync_api import sync_playwright
 
 from api.auth_api import AuthApi
 from api.task_api import TaskApi
@@ -15,8 +16,6 @@ from api.user_api import UserApi
 from api.notification_api import NotificationApi
 from api.stats_api import StatsApi
 from api.task_block_api import TaskBlockApi
-
-from selenium.webdriver.common.by import By
 
 from pages.login_page import LoginPage
 from pages.task_board_page import TaskBoardPage
@@ -29,23 +28,10 @@ from utils.waits import wait_for_element_visible
 
 SCREENSHOT_DIR = ROOT / "screenshots"
 
+SCREENSHOT_DIR = ROOT / "screenshots"
+
 
 class RoleClient(requests.Session):
-    """绑定单个角色 Token 的 Session，一个角色一个实例。
-
-    只带 Authorization，请求路径只写 ``/api/xxx`` 即可，会自动补上 base_url。
-    令牌进的是实例私有头，不共用 api_session，避免多角色并行时串号。
-
-    **不要在这里设置 Accept / Content-Type**，两个都会踩坑：
-      · 会话级 Content-Type 会覆盖 requests 按 files= 自动生成的 multipart 头，
-        请求体带着 application/json 出去，后端直接抛
-        MultipartException: Current request is not a multipart request，
-        表现为「浏览器能上传、脚本传就 400/500」；
-      · 会话级 Accept: application/json 会让 /api/ai/chat（produces=text/event-stream）
-        在 handler 匹配阶段就抛 HttpMediaTypeNotAcceptableException，方法体都进不去。
-    不写这两个头时，requests 会按场景自动补：json= → application/json，
-    files= → multipart/form-data; boundary=...，Accept 缺省 */*，SSE 与 JSON 都接受。
-    """
 
     def __init__(self, base_url: str, role: str, account: dict, auth_data: dict):
         super().__init__()
@@ -167,6 +153,63 @@ def qa_client(role_client_factory) -> RoleClient:
 def db(env) -> DBClient:
     """数据库只读查询入口，用于接口响应与真实落库的双重断言。"""
     return DBClient.from_env(env)
+
+
+# ================= 账号自愈：环境里只有 admin 时自动补齐 PM / DEV / QA =================
+# 现在的验收环境（虚拟机）只预置了 admin，pm01/dev01/qa01 全都不存在。
+# 以前这些账号依赖 sql/seed_test_accounts.sql，一旦没执行，所有用到
+# pm_client / dev_client / qa_client 的夹具都会在登录阶段直接抛异常。
+# 这里改成「用 admin 身份先查再建」：存在就跳过，不存在才创建，天然幂等。
+_SEED_USERS = {
+    "pm01": ("陈经理", "PM"),
+    "dev01": ("张开发", "DEV"),
+    "qa01": ("谭测试", "QA"),
+}
+
+
+def _find_user(admin_client, base_url: str, username: str) -> dict | None:
+    body = admin_client.get(
+        f"{base_url}/api/users",
+        params={"username": username, "current": 1, "size": 10},
+        timeout=10,
+    ).json()
+    records = (body.get("data") or {}).get("records") or []
+    for item in records:
+        if item.get("username") == username:
+            return item
+    return None
+
+
+@pytest.fixture(scope="session", autouse=True)
+def ensure_accounts(admin_client, env):
+    """保证 pm01 / dev01 / qa01 三个账号存在（只补缺，不重复建）。
+
+    autouse + session：比任何用到 login("pm01") 的夹具都先执行，
+    所以 auto_create_project / driver 这类依赖角色账号的夹具不会因为
+    「账号不存在」在建号前就炸掉。
+    """
+    base_url = env["api_base_url"]
+    for account_key, (real_name, role) in _SEED_USERS.items():
+        username = env["accounts"][account_key]["username"]
+        password = str(env["accounts"][account_key]["password"])
+        if _find_user(admin_client, base_url, username):
+            print(f"\n[seed user] {username} 已存在，跳过创建")
+            continue
+        resp = admin_client.post(
+            f"{base_url}/api/users",
+            json={"username": username, "password": password,
+                  "realName": real_name, "role": role},
+            timeout=10,
+        )
+        assert resp.status_code == 200, f"创建账号 {username} 失败：{resp.text}"
+        body = resp.json()
+        assert body.get("code") == 200, f"创建账号 {username} 失败：{body}"
+        print(f"\n[seed user] 已创建 {username}（{role}，{real_name}）")
+
+    yield
+
+    # 不删账号：它们可能被本次运行之外的数据引用，删了会让下次运行又缺号。
+
 
 
 # ================= 核心改造：基于 RoleClient 构建全量 API 实例 =================
@@ -298,7 +341,7 @@ def _ensure_project(pm_client, env, login) -> int:
 
 
 @pytest.fixture(scope="session", autouse=True)
-def auto_create_project(pm_client, env, login):
+def auto_create_project(ensure_accounts, pm_client, env, login):
     """Session 级前置，但**自己不建项目**。
 
     以前这一版是无条件在 session 开头新建项目，于是「跑一条 UI 用例也会多建一个项目」。
@@ -436,55 +479,93 @@ def task_cleaner(pm_task_api, pm_client, env, login):
         _delete_one_task(pm_task_api, title, pid)
 
 
-# ================= UI 自动化 Fixture =================
+# ================= UI 自动化 Fixture（Playwright） =================
+
+# --headless 由 conftest 的 addoption 提供；默认也走无头，避免弹窗干扰本地其它操作
+@pytest.fixture(scope="session")
+def playwright_instance():
+    with sync_playwright() as pw:
+        yield pw
+
+
+@pytest.fixture(scope="session")
+def browser(playwright_instance, request, env):
+    """整个 session 共用一个浏览器；用例之间用独立的 BrowserContext 隔离。
+
+    浏览器选择：env.yaml 的 ``pw_browser``（chromium / msedge / chrome），默认 chromium；
+    本机没装 Playwright 自带 chromium 时自动退回系统 Edge，避免还要多下一次浏览器。
+    """
+    headless = bool(env.get("pw_headless", True))
+    choice = str(env.get("pw_browser") or "chromium").lower()
+    launch_args = ["--no-sandbox", "--disable-dev-shm-usage", "--disable-gpu"]
+
+    def _launch(kind: str):
+        kwargs = {"headless": headless, "args": launch_args}
+        if kind in ("msedge", "chrome"):
+            kwargs["channel"] = kind
+        return playwright_instance.chromium.launch(**kwargs)
+
+    try:
+        b = _launch(choice)
+    except Exception as exc:
+        print(f"[PW] ⚠️ 启动 {choice} 失败（{type(exc).__name__}），退回系统 Edge")
+        b = _launch("msedge")
+    yield b
+    b.close()
+
 
 @pytest.fixture
-def driver(request, env, pm_client, login):
-    """每个 UI 用例一个 Edge。--headless 时使用无头模式，结束时 quit。
+def page(browser, env, ensure_accounts, pm_client, login):
+    """每个 UI 用例一个干净的 BrowserContext + Page。
 
     顺带保证「项目就绪」：不少既有 UI 用例直接用 env["project_id"]
     （如 test_ui_bug_lifecycle 里的 bug_list_page.open(env["project_id"])），
     不经过 project_id 夹具，所以在这里触发一次 _ensure_project。
     一个 session 只会建一次（内部有缓存），第二条用例起直接命中缓存。
     """
-    from selenium.webdriver.edge.options import Options
-    from selenium.webdriver import Edge
-
-    options = Options()
-    if request.config.getoption("--headless"):
-        options.add_argument("--headless=new")
-    options.add_argument("--window-size=1440,900")
-    options.add_argument("--disable-gpu")
-    options.add_argument("--no-sandbox")
-    options.add_argument("--disable-dev-shm-usage")
-
+    headless = True
     _ensure_project(pm_client, env, login)  # 放在起浏览器之前，失败时不必白开一个窗口
 
-    browser = Edge(options=options)
-    browser.set_page_load_timeout(30)
-    yield browser
-    browser.quit()
+    context = browser.new_context(
+        base_url=env["web_base_url"],
+        viewport={"width": 1440, "height": 900},
+        locale="zh-CN",
+        ignore_https_errors=True,
+    )
+    context.set_default_timeout(10_000)
+    context.set_default_navigation_timeout(30_000)
+    pg = context.new_page()
+    yield pg
+    context.close()
 
 
 @pytest.fixture
-def logged_in_driver(driver, env):
+def driver(page):
+    """兼容旧用例的别名：UI 用例里写 driver 的地方现在拿到的是 Playwright Page。"""
+    return page
+
+
+@pytest.fixture
+def logged_in_page(page, env):
     """真实账号密码登录（默认 pm01，可用 env.yaml 的 ui_role 覆盖），落在 /dashboard。
 
-    以前是「API 拿 token → JS 注入 localStorage」，快但有两个硬伤：
-      1. 只注了 token、没注 userStore，userStore.role 为空，
-         canManage / isAdmin 一律 False，按角色判按钮可见性的用例会假阴性；
-      2. 绕过了登录页，登录页自身的校验、跳转、token 落库都没被覆盖过。
-    现在走 LoginPage.login_as：清 localStorage → /login → 输账号密码 → 断言进了 /dashboard，
+    走 LoginPage.login_as：清 localStorage → /login → 输账号密码 → 断言进了 /dashboard，
     失败时会带当前 URL 和页面 toast 一起报出来。
     """
     role = str(env.get("ui_role") or "pm01")
-    LoginPage(driver, env["web_base_url"]).login_as(env, role)
-    wait_for_element_visible(driver, (By.CSS_SELECTOR, ".navbar__title"))
-    return driver
+    LoginPage(page, env["web_base_url"]).login_as(env, role)
+    wait_for_element_visible(page, ".navbar__title")
+    return page
 
 
 @pytest.fixture
-def switch_role(driver, env):
+def logged_in_driver(logged_in_page):
+    """兼容旧用例的别名（原 Selenium driver）。"""
+    return logged_in_page
+
+
+@pytest.fixture
+def switch_role(page, env):
     """真实账号密码切换角色：登出当前账号，再用目标账号完整登录一遍。
 
     返回切换后的 URL，方便用例断言确实换了人。
@@ -492,50 +573,53 @@ def switch_role(driver, env):
     所以不需要单独调 logout。
     """
     def _switch(account_key: str) -> str:
-        LoginPage(driver, env["web_base_url"]).login_as(env, account_key)
-        return driver.current_url
+        LoginPage(page, env["web_base_url"]).login_as(env, account_key)
+        return page.url
 
     return _switch
 
 
 @pytest.fixture
-def login_page(driver, env) -> LoginPage:
-    return LoginPage(driver, env["web_base_url"])
+def login_page(page, env) -> LoginPage:
+    return LoginPage(page, env["web_base_url"])
 
 
 @pytest.fixture
-def task_board_page(logged_in_driver, env) -> TaskBoardPage:
-    """使用已登录的 driver 初始化任务看板"""
-    return TaskBoardPage(logged_in_driver, env["web_base_url"])
+def task_board_page(logged_in_page, env) -> TaskBoardPage:
+    """使用已登录的页面初始化任务看板"""
+    return TaskBoardPage(logged_in_page, env["web_base_url"])
 
 
 @pytest.fixture
-def sidebar(logged_in_driver, env) -> SidebarPage:
-    return SidebarPage(logged_in_driver, env["web_base_url"])
+def sidebar(logged_in_page, env) -> SidebarPage:
+    return SidebarPage(logged_in_page, env["web_base_url"])
 
 
 @pytest.fixture
-def notice_center(logged_in_driver, env) -> NoticeCenterComponent:
-    return NoticeCenterComponent(logged_in_driver, env["web_base_url"])
+def notice_center(logged_in_page, env) -> NoticeCenterComponent:
+    return NoticeCenterComponent(logged_in_page, env["web_base_url"])
 
 
 @pytest.hookimpl(hookwrapper=True, tryfirst=True)
 def pytest_runtest_makereport(item, call):
-    """用例失败且 driver 仍存活时截图，附加到 Allure。此时尚未执行 fixture teardown。"""
+    """用例失败且页面仍存活时截图，附加到 Allure。此时尚未执行 fixture teardown。"""
     outcome = yield
     report = outcome.get_result()
 
     if report.when not in ("setup", "call") or not report.failed:
         return
 
-    browser = item.funcargs.get("driver")
-    if browser is None:
+    pg = item.funcargs.get("page") or item.funcargs.get("driver")
+    if pg is None:
         return
 
     try:
-        png = browser.get_screenshot_as_png()
+        png = pg.screenshot(full_page=True)
     except Exception:
-        return
+        try:
+            png = pg.screenshot()
+        except Exception:
+            return
 
     SCREENSHOT_DIR.mkdir(parents=True, exist_ok=True)
     file_path = SCREENSHOT_DIR / f"{item.name}.png"

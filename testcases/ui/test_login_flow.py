@@ -23,7 +23,7 @@ class TestLoginFlow:
 
         with allure.step("断言跳转到工作台且顶栏已展示登录用户"):
             display_name = login_page.wait_until_logged_in()
-            assert "/dashboard" in login_page.driver.current_url
+            assert "/dashboard" in login_page.page.url
             assert display_name
             assert "未登录" not in display_name
 
@@ -38,7 +38,7 @@ class TestLoginFlow:
             login_page.login_by_enter(account["username"], str(account["password"]))
         with allure.step("断言登录成功进入工作台"):
             display_name = login_page.wait_until_logged_in()
-            assert "/dashboard" in login_page.driver.current_url
+            assert "/dashboard" in login_page.page.url
             assert display_name
 
     @allure.story("登录异常校验")
@@ -52,7 +52,7 @@ class TestLoginFlow:
         with allure.step("断言全局toast提示，不跳转工作台"):
             toast_msg = login_page.get_message_text()
             assert "用户名或密码错误" in toast_msg
-            assert "/dashboard" not in login_page.driver.current_url
+            assert "/dashboard" not in login_page.page.url
 
     @allure.story("登录异常校验")
     @allure.title("账号不存在，弹出全局错误提示")
@@ -64,7 +64,7 @@ class TestLoginFlow:
         with allure.step("断言全局toast提示，不跳转工作台"):
             toast_msg = login_page.get_message_text()
             assert "用户名或密码错误" in toast_msg
-            assert "/dashboard" not in login_page.driver.current_url
+            assert "/dashboard" not in login_page.page.url
 
     @allure.story("登录前端表单校验")
     @allure.title("用户名为空，触发表单必填校验")
@@ -76,7 +76,7 @@ class TestLoginFlow:
         with allure.step("断言表单项下方必填提示"):
             error_text = login_page.get_form_error_text()
             assert "请输入用户名" in error_text
-            assert "/dashboard" not in login_page.driver.current_url
+            assert "/dashboard" not in login_page.page.url
 
     @allure.story("登录前端表单校验")
     @allure.title("密码为空，触发表单必填校验")
@@ -89,7 +89,7 @@ class TestLoginFlow:
         with allure.step("断言表单项下方必填提示"):
             error_text = login_page.get_form_error_text()
             assert "请输入密码" in error_text
-            assert "/dashboard" not in login_page.driver.current_url
+            assert "/dashboard" not in login_page.page.url
 
     @allure.story("登录退出")
     @allure.title("清除token回到登录页，路由守卫拦截")
@@ -99,4 +99,4 @@ class TestLoginFlow:
             login_page.logout()
         with allure.step("校验成功回到登录页面"):
             login_page.visible(login_page.TITLE)
-            assert "/login" in logged_in_driver.current_url
+            assert "/login" in logged_in_driver.url

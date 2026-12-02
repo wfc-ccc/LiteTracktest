@@ -40,116 +40,92 @@ from __future__ import annotations
 import os
 import time
 
-from selenium.common.exceptions import (
-    NoSuchElementException,
-    StaleElementReferenceException,
-    TimeoutException,
-)
-from selenium.webdriver.common.action_chains import ActionChains
-from selenium.webdriver.common.by import By
-from selenium.webdriver.common.keys import Keys
-from selenium.webdriver.support.ui import WebDriverWait
-
-from pages.base_page import BasePage
-
-WAIT_IGNORED = (NoSuchElementException, StaleElementReferenceException)
+from pages.base_page import BasePage, WaitTimeout
 
 
 class AiAssistantPage(BasePage):
 
     # ---------- 面板本体 ----------
-    FAB = (By.CSS_SELECTOR, ".ai-fab")
-    PANEL = (By.CSS_SELECTOR, ".ai-panel")
-    HEADER_TITLE = (By.CSS_SELECTOR, ".ai-header__title")
-    BTN_HISTORY = (By.CSS_SELECTOR, ".ai-panel .history-btn")
-    BTN_NEW = (By.CSS_SELECTOR, ".ai-panel .icon-btn[title='新对话']")
-    BTN_MAXIMIZE = (
-        By.XPATH,
-        "//div[contains(@class,'ai-panel')]//button[@title='最大化' or @title='还原']",
-    )
-    BTN_CLOSE = (By.CSS_SELECTOR, ".ai-panel .icon-btn--close")
+    FAB = (".ai-fab")
+    PANEL = (".ai-panel")
+    HEADER_TITLE = (".ai-header__title")
+    BTN_HISTORY = (".ai-panel .history-btn")
+    BTN_NEW = (".ai-panel .icon-btn[title='新对话']")
+    BTN_MAXIMIZE = ("xpath=" + ("//div[contains(@class,'ai-panel')]//button[@title='最大化' or @title='还原']"))
+    BTN_CLOSE = (".ai-panel .icon-btn--close")
 
     # ---------- 消息区 ----------
-    MESSAGES = (By.CSS_SELECTOR, ".ai-panel .ai-messages")
-    WELCOME = (By.CSS_SELECTOR, ".ai-panel .ai-welcome")
-    ROW_USER = (By.CSS_SELECTOR, ".ai-panel .msg-row--user")
-    ROW_AI = (By.CSS_SELECTOR, ".ai-panel .msg-row--ai")
-    BUBBLE = (By.CSS_SELECTOR, ".ai-panel .msg-bubble")
-    THINKING = (By.CSS_SELECTOR, ".ai-panel .msg-bubble.thinking")
-    MARKDOWN = (By.CSS_SELECTOR, ".ai-panel .markdown-body")
-    MSG_FILE = (By.CSS_SELECTOR, ".ai-panel .msg-file")
-    DISCLAIMER = (By.CSS_SELECTOR, ".ai-panel .ai-disclaimer")
+    MESSAGES = (".ai-panel .ai-messages")
+    WELCOME = (".ai-panel .ai-welcome")
+    ROW_USER = (".ai-panel .msg-row--user")
+    ROW_AI = (".ai-panel .msg-row--ai")
+    BUBBLE = (".ai-panel .msg-bubble")
+    THINKING = (".ai-panel .msg-bubble.thinking")
+    MARKDOWN = (".ai-panel .markdown-body")
+    MSG_FILE = (".ai-panel .msg-file")
+    DISCLAIMER = (".ai-panel .ai-disclaimer")
 
     # ---------- 输入区 ----------
-    INPUT = (By.CSS_SELECTOR, ".ai-panel .footer-input textarea")
-    BTN_SEND = (By.CSS_SELECTOR, ".ai-panel .send-btn")
-    BTN_STOP = (By.CSS_SELECTOR, ".ai-panel .stop-btn")
-    FILE_INPUT = (By.CSS_SELECTOR, ".ai-panel input[type='file']")
-    ATTACH_TAG = (By.CSS_SELECTOR, ".ai-panel .attachment-tag .el-tag")
+    INPUT = (".ai-panel .footer-input textarea")
+    BTN_SEND = (".ai-panel .send-btn")
+    BTN_STOP = (".ai-panel .stop-btn")
+    FILE_INPUT = (".ai-panel input[type='file']")
+    ATTACH_TAG = (".ai-panel .attachment-tag .el-tag")
 
     # ---------- 历史抽屉 ----------
-    DRAWER_BODY = (By.CSS_SELECTOR, ".ai-panel .drawer__list")
-    HISTORY_ITEM = (By.CSS_SELECTOR, ".ai-panel .drawer__list .history-item")
-    HISTORY_TITLE = (By.CSS_SELECTOR, ".history-item__title")
-    HISTORY_MORE = (By.CSS_SELECTOR, ".history-item__more")
-    HISTORY_EMPTY = (
-        By.XPATH,
-        "//div[contains(@class,'drawer__list')]//*[contains(normalize-space(),'暂无历史')]",
-    )
-    DROPDOWN_ITEM = (By.CSS_SELECTOR, ".el-dropdown-menu__item")
+    DRAWER_BODY = (".ai-panel .drawer__list")
+    HISTORY_ITEM = (".ai-panel .drawer__list .history-item")
+    HISTORY_TITLE = (".history-item__title")
+    HISTORY_MORE = (".history-item__more")
+    HISTORY_EMPTY = ("xpath=" + ("//div[contains(@class,'drawer__list')]//*[contains(normalize-space(),'暂无历史')]"))
+    DROPDOWN_ITEM = (".el-dropdown-menu__item")
 
     # ---------- 弹窗 / 提示 ----------
-    PREVIEW_DIALOG = (By.CSS_SELECTOR, ".file-preview-dialog")
-    PREVIEW_TEXTAREA = (By.CSS_SELECTOR, ".file-preview-dialog textarea")
-    PREVIEW_BTN = (
-        By.XPATH,
-        "//div[contains(@class,'file-preview-dialog')]//button[contains(normalize-space(),'{text}')]",
-    )
-    MSGBOX = (By.CSS_SELECTOR, ".el-message-box")
-    MSGBOX_INPUT = (By.CSS_SELECTOR, ".el-message-box__input input")
-    MSGBOX_BTN = (
-        By.XPATH,
-        "//div[contains(@class,'el-message-box')]//button[contains(normalize-space(),'{text}')]",
-    )
-    MESSAGE = (By.CSS_SELECTOR, ".el-message")
+    PREVIEW_DIALOG = (".file-preview-dialog")
+    PREVIEW_TEXTAREA = (".file-preview-dialog textarea")
+    PREVIEW_BTN = ("xpath=" + ("//div[contains(@class,'file-preview-dialog')]//button[contains(normalize-space(),'{text}')]"))
+    MSGBOX = (".el-message-box")
+    MSGBOX_INPUT = (".el-message-box__input input")
+    MSGBOX_BTN = ("xpath=" + ("//div[contains(@class,'el-message-box')]//button[contains(normalize-space(),'{text}')]"))
+    MESSAGE = (".el-message")
 
     # ===================================================================
     # 等待基础设施
     # ===================================================================
-    @staticmethod
-    def _wait(driver, timeout: float, poll: float = 0.2) -> WebDriverWait:
-        return WebDriverWait(driver, timeout, poll_frequency=poll, ignored_exceptions=WAIT_IGNORED)
+    def _wait(self, _driver=None, timeout: float = 10, poll: float = 0.2):
+        """保留旧签名（老代码仍传 driver），内部换成 Playwright 轮询。"""
+        return self.waiter(timeout, poll)
 
     def _wait_bool(self, cond, timeout: float, poll: float = 0.2) -> bool:
         try:
-            return bool(self._wait(self.driver, timeout, poll).until(cond))
-        except TimeoutException:
+            return bool(self._wait(None, timeout, poll).until(cond))
+        except WaitTimeout:
             return False
 
     @staticmethod
     def _safe_displayed(el) -> bool:
         try:
-            return bool(el.is_displayed())
+            return bool(el.is_visible())
         except Exception:
             return False
 
     @staticmethod
     def _txt(el) -> str:
         try:
-            return " ".join((el.text or "").split())
+            return " ".join((el.inner_text() or "").split())
         except Exception:
             return ""
 
     def _visible(self, locator, timeout: float = 0) -> list:
         def _probe(d):
-            items = [e for e in d.find_elements(*locator) if self._safe_displayed(e)]
+            items = [e for e in d.find_elements(locator) if self._safe_displayed(e)]
             return items or False
 
         if not timeout:
-            return [e for e in self.driver.find_elements(*locator) if self._safe_displayed(e)]
+            return [e for e in self.locs(locator) if self._safe_displayed(e)]
         try:
-            return self._wait(self.driver, timeout).until(_probe)
-        except TimeoutException:
+            return self._wait(None, timeout).until(_probe)
+        except WaitTimeout:
             return []
 
     def wait_visible(self, locator, timeout: int = 20, tag: str = ""):
@@ -161,7 +137,7 @@ class AiAssistantPage(BasePage):
 
     def wait_gone(self, locator, timeout: int = 20, tag: str = "") -> bool:
         def _gone(d):
-            return not [e for e in d.find_elements(*locator) if self._safe_displayed(e)]
+            return not [e for e in d.find_elements(locator) if self._safe_displayed(e)]
 
         ok = self._wait_bool(_gone, timeout, poll=0.2)
         if not ok:
@@ -170,13 +146,13 @@ class AiAssistantPage(BasePage):
 
     def _click_el(self, el) -> None:
         try:
-            self.driver.execute_script("arguments[0].scrollIntoView({block:'center'});", el)
+            el.scroll_into_view_if_needed()
         except Exception:
             pass
         try:
             el.click()
         except Exception:
-            self.driver.execute_script("arguments[0].click();", el)
+            el.evaluate("node => node.click()")
 
     def click(self, locator, timeout: int = 20, tag: str = "") -> None:
         self._click_el(self.wait_visible(locator, timeout=timeout, tag=tag))
@@ -207,7 +183,7 @@ class AiAssistantPage(BasePage):
         print("[AI-UI] ✅ 面板已关闭")
 
     def is_open(self) -> bool:
-        return any(self._safe_displayed(e) for e in self.driver.find_elements(*self.PANEL))
+        return any(self._safe_displayed(e) for e in self.locs(self.PANEL))
 
     def header_title(self) -> str:
         items = self._visible(self.HEADER_TITLE)
@@ -217,10 +193,9 @@ class AiAssistantPage(BasePage):
         els = self._visible(self.PANEL)
         if not els:
             return (0, 0)
-        rect = self.driver.execute_script(
-            "const r = arguments[0].getBoundingClientRect();"
-            "return {w: Math.round(r.width), h: Math.round(r.height)};",
-            els[0],
+        rect = els[0].evaluate(
+            "node => { const r = node.getBoundingClientRect();"
+            " return {w: Math.round(r.width), h: Math.round(r.height)}; }"
         )
         return (rect["w"], rect["h"])
 
@@ -244,7 +219,7 @@ class AiAssistantPage(BasePage):
                 self.last = None
                 self.same = 0
 
-            def __call__(self, _driver) -> bool:
+            def __call__(self, _driver=None) -> bool:
                 width = self_ref.panel_size()[0]
                 if width == self.last:
                     self.same += 1
@@ -253,7 +228,7 @@ class AiAssistantPage(BasePage):
                 return self.same >= need
 
         self_ref = self
-        WebDriverWait(self.driver, timeout, poll).until(_Stable())
+        self.wait_until(_Stable(), timeout=timeout, interval=poll)
         return self.panel_size()[0]
 
     def maximize(self) -> tuple:
@@ -281,15 +256,14 @@ class AiAssistantPage(BasePage):
     def type_message(self, text: str) -> None:
         """原生 setter + input 事件，绕开 Vue 对 selenum send_keys 的慢路径，并读回校验。"""
         el = self._input_el()
-        self.driver.execute_script(
-            """
-            const el = arguments[0], v = arguments[1];
+        el.evaluate(
+            """(node, v) => {
             const setter = Object.getOwnPropertyDescriptor(
                 window.HTMLTextAreaElement.prototype, 'value').set;
-            setter.call(el, v);
-            el.dispatchEvent(new Event('input', { bubbles: true }));
-            """,
-            el, text,
+            setter.call(node, v);
+            node.dispatchEvent(new Event('input', { bubbles: true }));
+            }""",
+            text,
         )
         assert self.input_value() == text, f"输入框没写入成功：{self.input_value()!r}"
 
@@ -304,10 +278,10 @@ class AiAssistantPage(BasePage):
             self.type_message("")
 
     def press_enter(self) -> None:
-        self._input_el().send_keys(Keys.ENTER)
+        self._input_el().press("Enter")
 
     def press_shift_enter(self) -> None:
-        self._input_el().send_keys(Keys.SHIFT, Keys.ENTER)
+        self._input_el().press("Shift+Enter")
 
     def is_send_disabled(self) -> bool:
         els = self._visible(self.BTN_SEND)
@@ -317,7 +291,7 @@ class AiAssistantPage(BasePage):
 
     def wait_send_enabled(self, timeout: int = 10) -> bool:
         return self._wait_bool(
-            lambda d: bool([e for e in d.find_elements(*self.BTN_SEND)
+            lambda d: bool([e for e in d.find_elements(self.BTN_SEND)
                             if self._safe_displayed(e) and e.is_enabled()]),
             timeout,
         )
@@ -334,27 +308,36 @@ class AiAssistantPage(BasePage):
     def wait_send_disabled(self, timeout: int = 10) -> bool:
         """等「发送按钮存在但变灰」（输入被清空后 Element Plus 会异步更新 disabled）。"""
         def _disabled(d):
-            els = [e for e in d.find_elements(*self.BTN_SEND) if self._safe_displayed(e)]
+            els = [e for e in d.find_elements(self.BTN_SEND) if self._safe_displayed(e)]
             return bool(els) and not els[0].is_enabled()
 
         return self._wait_bool(_disabled, timeout)
 
     def type_keys(self, text: str) -> None:
         """真键盘输入（走 composition 之外的原生路径），用于 Enter / Shift+Enter 场景。"""
-        self._input_el().send_keys(text)
+        self._input_el().type(text, delay=0)
 
     def send(self, text: str, timeout: int = 20) -> None:
-        """填内容 + 点发送按钮，并等用户气泡出现。"""
+        """填内容 + 点发送按钮，并等用户气泡出现。
+
+        全量跑时偶发「点了发送但用户气泡不出现」：多半是上一次操作的浮层 / 提示条
+        刚消失，这一下点击被外层容器吃掉，输入框里的文字还在、发送按钮仍是可用的。
+        所以第一次等 10 秒没反应就补点一次，再等满 timeout。
+        """
         before = self.count_user_rows()
         self.type_message(text)
         assert self.wait_send_enabled(timeout=5), "输入了内容，发送按钮仍是 disabled"
         self.click(self.BTN_SEND, timeout=timeout, tag="发送按钮")
-        assert self._wait_bool(lambda d: self.count_user_rows() > before, timeout), \
-            f"点了发送，用户气泡没有新增（当前 {self.count_user_rows()} 条）"
+        ok = self._wait_bool(lambda d: self.count_user_rows() > before, 10)
+        if not ok:
+            print("[AI-UI] ⚠️ 首次发送后用户气泡没出现，补点一次发送按钮")
+            self.click(self.BTN_SEND, timeout=10, tag="发送按钮(补点)")
+            ok = self._wait_bool(lambda d: self.count_user_rows() > before, timeout)
+        assert ok, f"点了发送，用户气泡没有新增（当前 {self.count_user_rows()} 条）"
         print(f"[AI-UI] ✅ 已发送：{text[:20]!r}")
 
     def is_generating(self) -> bool:
-        return any(self._safe_displayed(e) for e in self.driver.find_elements(*self.BTN_STOP))
+        return any(self._safe_displayed(e) for e in self.locs(self.BTN_STOP))
 
     def wait_generating(self, timeout: int = 10) -> bool:
         """等进入生成态（出现「停止」按钮）。模型很快时不一定会观察到。"""
@@ -364,11 +347,11 @@ class AiAssistantPage(BasePage):
         """等回复结束：思考态消失 + markdown 渲染出现且非空 + 发送按钮复现。"""
 
         def _done(d):
-            if [e for e in d.find_elements(*self.THINKING) if self._safe_displayed(e)]:
+            if [e for e in d.find_elements(self.THINKING) if self._safe_displayed(e)]:
                 return False
             if self.is_generating():
                 return False
-            md = [e for e in d.find_elements(*self.MARKDOWN) if self._safe_displayed(e)]
+            md = [e for e in d.find_elements(self.MARKDOWN) if self._safe_displayed(e)]
             return md and len(self._txt(md[-1])) > 0
 
         started = time.time()
@@ -485,6 +468,10 @@ class AiAssistantPage(BasePage):
 
     def close_history(self, timeout: int = 15) -> None:
         self.click(self.BTN_HISTORY, timeout=timeout, tag="历史记录按钮（再点一次收起）")
+        if self.wait_gone(self.HISTORY_ITEM, timeout=3):
+            return
+        # 按钮这一下没生效（抽屉的遮罩层偶尔吃掉点击）时，退回 Element Plus 自带的 ESC 关闭
+        self.page.keyboard.press("Escape")
         self.wait_gone(self.HISTORY_ITEM, timeout=timeout, tag="历史条目")
 
     def history_open(self) -> bool:
@@ -497,7 +484,7 @@ class AiAssistantPage(BasePage):
         out = []
         for item in self._visible(self.HISTORY_ITEM):
             try:
-                out.append(self._txt(item.find_element(*self.HISTORY_TITLE)))
+                out.append(self._txt(item.find_element(self.HISTORY_TITLE)))
             except Exception:
                 out.append("")
         return out
@@ -509,7 +496,7 @@ class AiAssistantPage(BasePage):
             try:
                 cls = item.get_attribute("class") or ""
                 if "history-item--active" in cls:
-                    out.append(self._txt(item.find_element(*self.HISTORY_TITLE)))
+                    out.append(self._txt(item.find_element(self.HISTORY_TITLE)))
             except Exception:
                 continue
         return out
@@ -517,11 +504,11 @@ class AiAssistantPage(BasePage):
     def wait_history_first(self, title: str, timeout: int = 10) -> bool:
         """等排序刷新后某条会话排到第一（置顶、新建会话后都用它）。"""
         def _first(d):
-            items = [e for e in d.find_elements(*self.HISTORY_ITEM) if self._safe_displayed(e)]
+            items = [e for e in d.find_elements(self.HISTORY_ITEM) if self._safe_displayed(e)]
             if not items:
                 return False
             try:
-                return self._txt(items[0].find_element(*self.HISTORY_TITLE)) == title
+                return self._txt(items[0].find_element(self.HISTORY_TITLE)) == title
             except Exception:
                 return False
 
@@ -546,7 +533,7 @@ class AiAssistantPage(BasePage):
         if item is None:
             return ""
         try:
-            return self._txt(item.find_element(*self.HISTORY_TITLE))
+            return self._txt(item.find_element(self.HISTORY_TITLE))
         except Exception:
             return ""
 
@@ -558,11 +545,11 @@ class AiAssistantPage(BasePage):
         """
         item = self.active_item()
         assert item is not None, "历史抽屉里没有高亮的当前会话"
-        old_title = self._txt(item.find_element(*self.HISTORY_TITLE))
+        old_title = self._txt(item.find_element(self.HISTORY_TITLE))
         self._open_element_menu(item, timeout=timeout)
         self.choose_menu("重命名", timeout=timeout)
         self._fill_prompt(new_title, timeout=timeout)
-        self.click((By.XPATH, self.MSGBOX_BTN[1].format(text="确定")), timeout=timeout, tag="确定按钮")
+        self.click(self.MSGBOX_BTN.format(text="确定"), timeout=timeout, tag="确定按钮")
         self.wait_toast("已重命名", timeout=timeout)
         print(f"[AI-UI] ✅ 重命名当前会话：{old_title!r} → {new_title!r}")
         return old_title
@@ -574,7 +561,7 @@ class AiAssistantPage(BasePage):
 
     def click_history_title(self, title: str, timeout: int = 20) -> None:
         """点标题对应的历史条目。优先 XPath 精确匹配，匹配不到再退回按标题算下标。"""
-        locator = (By.XPATH, self._item_by_title(title))
+        locator = ("xpath=" + (self._item_by_title(title)))
         try:
             self.click(locator, timeout=timeout, tag=f"历史条目「{title}」")
         except Exception:
@@ -594,7 +581,7 @@ class AiAssistantPage(BasePage):
         items = self._visible(self.HISTORY_ITEM, timeout=timeout)
         assert items, "历史抽屉里没有会话条目"
         assert index < len(items), f"历史条目只有 {len(items)} 条，取不到第 {index + 1} 条"
-        title = self._txt(items[index].find_element(*self.HISTORY_TITLE))
+        title = self._txt(items[index].find_element(self.HISTORY_TITLE))
         self._click_el(items[index])
         # 点成功后有两个可观察结果：抽屉收起，或该条变成 active（是否收起交给用例断言）
         self._wait_bool(
@@ -605,13 +592,13 @@ class AiAssistantPage(BasePage):
 
     def _open_element_menu(self, item, timeout: int = 15) -> None:
         """hover 某条目 → 点更多（.history-item__more 默认 opacity:0，必须 hover）。"""
-        ActionChains(self.driver).move_to_element(item).perform()
+        item.hover()
         self._wait_bool(
-            lambda d: bool([e for e in item.find_elements(*self.HISTORY_MORE)
+            lambda d: bool([e for e in item.find_elements(self.HISTORY_MORE)
                             if self._safe_displayed(e)]),
             5,
         )
-        more = item.find_element(*self.HISTORY_MORE)
+        more = item.find_element(self.HISTORY_MORE)
         self._click_el(more)
 
     def _open_item_menu(self, index: int, timeout: int = 15) -> None:
@@ -620,11 +607,8 @@ class AiAssistantPage(BasePage):
         self._open_element_menu(items[index], timeout=timeout)
 
     def choose_menu(self, text: str, timeout: int = 15) -> None:
-        locator = (
-            By.XPATH,
-            f"//ul[contains(@class,'el-dropdown-menu')]"
-            f"//li[contains(normalize-space(),'{text}')]",
-        )
+        locator = ("xpath=" + (f"//ul[contains(@class,'el-dropdown-menu')]"
+            f"//li[contains(normalize-space(),'{text}')]"))
         self.click(locator, timeout=timeout, tag=f"下拉项「{text}」")
 
     def _fill_prompt(self, text: str, timeout: int = 20) -> None:
@@ -635,25 +619,24 @@ class AiAssistantPage(BasePage):
         「旧标题 + 新标题」的拼接。这里用全选 + 输入真实按键，读完再校验一次。
         """
         box = self.wait_visible(self.MSGBOX, timeout=timeout, tag="重命名弹窗")
-        el = box.find_element(*self.MSGBOX_INPUT)
+        el = box.find_element(self.MSGBOX_INPUT)
         el.click()
-        el.send_keys(Keys.CONTROL, "a")
-        el.send_keys(Keys.DELETE)
+        el.press("Control+a")
+        el.press("Delete")
         if self._input_text_of(el):
-            self.driver.execute_script(
-                """
-                const el = arguments[0], v = arguments[1];
+            el.evaluate(
+                """(node, v) => {
                 const setter = Object.getOwnPropertyDescriptor(
                     window.HTMLInputElement.prototype, 'value').set;
-                setter.call(el, '');
-                el.dispatchEvent(new Event('input', { bubbles: true }));
-                setter.call(el, v);
-                el.dispatchEvent(new Event('input', { bubbles: true }));
-                """,
-                el, text,
+                setter.call(node, '');
+                node.dispatchEvent(new Event('input', { bubbles: true }));
+                setter.call(node, v);
+                node.dispatchEvent(new Event('input', { bubbles: true }));
+                }""",
+                text,
             )
         else:
-            el.send_keys(text)
+            el.fill(text)
         got = self._input_text_of(el)
         assert got == text, f"重命名输入框没填对：{got!r}（期望 {text!r}）"
 
@@ -667,7 +650,7 @@ class AiAssistantPage(BasePage):
         self._open_item_menu(index, timeout=timeout)
         self.choose_menu("重命名", timeout=timeout)
         self._fill_prompt(new_title, timeout=timeout)
-        self.click((By.XPATH, self.MSGBOX_BTN[1].format(text="确定")), timeout=timeout, tag="确定按钮")
+        self.click(self.MSGBOX_BTN.format(text="确定"), timeout=timeout, tag="确定按钮")
         self.wait_toast("已重命名", timeout=timeout)
         print(f"[AI-UI] ✅ 重命名：{old!r} → {new_title!r}")
         return old
@@ -682,10 +665,10 @@ class AiAssistantPage(BasePage):
         self._open_item_menu(index, timeout=timeout)
         self.choose_menu("删除", timeout=timeout)
         self.wait_visible(self.MSGBOX, timeout=timeout, tag="删除确认弹窗")
-        self.click((By.XPATH, self.MSGBOX_BTN[1].format(text="删除")), timeout=timeout, tag="删除确认按钮")
+        self.click(self.MSGBOX_BTN.format(text="删除"), timeout=timeout, tag="删除确认按钮")
         self.wait_gone(
-            (By.XPATH, f"//div[contains(@class,'drawer__list')]"
-                       f"//span[contains(@class,'history-item__title') and normalize-space()='{title}']"),
+            ("xpath=" + (f"//div[contains(@class,'drawer__list')]"
+                       f"//span[contains(@class,'history-item__title') and normalize-space()='{title}']")),
             timeout=timeout, tag=f"历史条目「{title}」",
         )
         print(f"[AI-UI] ✅ 已删除会话「{title}」")
@@ -699,11 +682,11 @@ class AiAssistantPage(BasePage):
         path = os.path.abspath(file_path)
         assert os.path.isfile(path), f"附件不存在：{path}"
         name = os.path.basename(path)
-        inputs = self.driver.find_elements(*self.FILE_INPUT)
+        inputs = self.locs(self.FILE_INPUT)
         assert inputs, "找不到 el-upload 的 file input"
-        inputs[0].send_keys(path)
+        inputs[0].set_input_files(path)
         assert self._wait_bool(
-            lambda d: bool([e for e in d.find_elements(*self.ATTACH_TAG) if self._safe_displayed(e)]),
+            lambda d: bool([e for e in d.find_elements(self.ATTACH_TAG) if self._safe_displayed(e)]),
             timeout,
         ), f"选了 {name}，附件标签没出现（/upload-temp 可能失败）"
         got = self._txt(self._visible(self.ATTACH_TAG)[0])
@@ -716,7 +699,7 @@ class AiAssistantPage(BasePage):
 
     def clear_attachment(self) -> None:
         tag = self.wait_visible(self.ATTACH_TAG, timeout=10, tag="附件标签")
-        close = tag.find_element(By.CSS_SELECTOR, ".el-tag__close")
+        close = tag.find_element(".el-tag__close")
         self._click_el(close)
         self.wait_gone(self.ATTACH_TAG, timeout=10, tag="附件标签")
 
@@ -730,7 +713,7 @@ class AiAssistantPage(BasePage):
         return els[0].get_attribute("value") or ""
 
     def close_preview(self, timeout: int = 15) -> None:
-        self.click((By.XPATH, self.PREVIEW_BTN[1].format(text="关闭")), timeout=timeout, tag="预览弹窗关闭")
+        self.click(self.PREVIEW_BTN.format(text="关闭"), timeout=timeout, tag="预览弹窗关闭")
         self.wait_gone(self.PREVIEW_DIALOG, timeout=timeout, tag="文件预览弹窗")
 
     # ===================================================================
@@ -738,15 +721,15 @@ class AiAssistantPage(BasePage):
     # ===================================================================
     def wait_toast(self, keyword: str, timeout: int = 20) -> str:
         def _match(d):
-            for m in d.find_elements(*self.MESSAGE):
+            for m in d.find_elements(self.MESSAGE):
                 if self._safe_displayed(m) and keyword in self._txt(m):
                     return self._txt(m)
             return False
 
         try:
-            text = self._wait(self.driver, timeout, poll=0.15).until(_match)
-        except TimeoutException:
-            seen = [self._txt(m) for m in self.driver.find_elements(*self.MESSAGE)
+            text = self._wait(None, timeout, poll=0.15).until(_match)
+        except WaitTimeout:
+            seen = [self._txt(m) for m in self.locs(self.MESSAGE)
                     if self._safe_displayed(m)]
             raise AssertionError(f"没等到提示「{keyword}」，当前提示：{seen}")
         print(f"[AI-UI] ✅ 提示：{text}")

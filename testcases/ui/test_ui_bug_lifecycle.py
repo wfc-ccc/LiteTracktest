@@ -1,41 +1,46 @@
 import allure
 import pytest
+import time
 import uuid
-from selenium.webdriver.support.wait import WebDriverWait
-from selenium.webdriver.support import expected_conditions as EC
+from playwright.sync_api import expect
 
 
 @pytest.mark.ui
 class TestBugLifecycleUI:
 
     @pytest.fixture
-    def bug_list_page(self, driver, env):
+    def bug_list_page(self, page, env):
         from pages.bug_list_page import BugListPage
-        return BugListPage(driver, env["web_base_url"])
+        return BugListPage(page, env["web_base_url"])
 
     @pytest.fixture
-    def bug_detail_page(self, driver, env):
+    def bug_detail_page(self, page, env):
         from pages.bug_detail_page import BugDetailPage
-        return BugDetailPage(driver, env["web_base_url"])
+        return BugDetailPage(page, env["web_base_url"])
 
     @pytest.fixture
-    def login_page(self, driver, env):
+    def login_page(self, page, env):
         from pages.login_page import LoginPage
-        return LoginPage(driver, env["web_base_url"])
+        return LoginPage(page, env["web_base_url"])
 
     @pytest.fixture
-    def dashboard_page(self, driver, env):
+    def dashboard_page(self, page, env):
         from pages.dashboard_page import DashboardPage
-        return DashboardPage(driver, env["web_base_url"])
+        return DashboardPage(page, env["web_base_url"])
 
     def _wait_bug_status(self, bug_detail_page, expect_status, timeout=15):
-        def _match(d):
+        def _match():
             try:
                 return bug_detail_page.get_status() == expect_status
             except Exception:
                 return False
 
-        WebDriverWait(bug_detail_page.driver, timeout).until(_match)
+        end = time.time() + timeout
+        while time.time() < end:
+            if _match():
+                return
+            time.sleep(0.5)
+        assert _match(), f"缺陷状态未变成「{expect_status}」，当前是「{bug_detail_page.get_status()}」"
 
     @allure.title("缺陷完整流转：QA提交缺陷 → DEV工作台点击缺陷修复 → QA工作台验收关闭")
     def test_bug_full_lifecycle_dashboard(
@@ -44,7 +49,7 @@ class TestBugLifecycleUI:
         bug_detail_page,
         login_page,
         dashboard_page,
-        driver,
+        page,
         env,
         switch_role
     ):
@@ -74,9 +79,7 @@ class TestBugLifecycleUI:
                 actual="页面抛出异常"
             )
             bug_list_page.submit_create()
-            WebDriverWait(driver, 20).until(
-                EC.visibility_of_element_located(bug_list_page.SEARCH_TOOLBAR)
-            )
+            expect(page.locator(".search-toolbar").first).to_be_visible(timeout=20_000)
 
         with allure.step("2. DEV账号登录，打开工作台，在我的缺陷表格点击该缺陷进入详情修复"):
             switch_role("dev01")
@@ -86,12 +89,12 @@ class TestBugLifecycleUI:
             login_page.wait_until_logged_in()
 
             dashboard_page.open()
-            driver.refresh()
+            page.reload(wait_until="domcontentloaded")
             dashboard_page.click_bug_row(bug_title)
 
-            allure.attach(driver.get_screenshot_as_png(), name="bug_detail_page",
+            allure.attach(page.screenshot(full_page=True), name="bug_detail_page",
                           attachment_type=allure.attachment_type.PNG)
-            allure.attach(driver.page_source, name="bug_detail_html", attachment_type=allure.attachment_type.HTML)
+            allure.attach(page.content(), name="bug_detail_html", attachment_type=allure.attachment_type.HTML)
 
             bug_detail_page.submit_fix_report(
                 root_cause="接口参数未做非空校验，触发空指针异常",
@@ -110,7 +113,7 @@ class TestBugLifecycleUI:
             login_page.wait_until_logged_in()
 
             dashboard_page.open()
-            driver.refresh()
+            page.reload(wait_until="domcontentloaded")
             dashboard_page.click_bug_row(bug_title)
 
             bug_detail_page.submit_qa_verification(

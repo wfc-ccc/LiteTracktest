@@ -1,38 +1,40 @@
 import allure
 import pytest
 import uuid
-from selenium.webdriver.common.by import By
-from selenium.webdriver.support.wait import WebDriverWait
-from selenium.webdriver.support import expected_conditions as EC
+
+from playwright.sync_api import expect
 
 
 @pytest.mark.ui
 class TestGlobalComponentsUI:
 
     @pytest.fixture
-    def notice_center(self, driver, env):
+    def notice_center(self, page, env):
         from pages.components.notice_center import NoticeCenterComponent
-        return NoticeCenterComponent(driver, env["web_base_url"])
+        return NoticeCenterComponent(page, env["web_base_url"])
 
     @pytest.fixture
-    def login_page(self, driver, env):
+    def login_page(self, page, env):
         from pages.login_page import LoginPage
-        return LoginPage(driver, env["web_base_url"])
+        return LoginPage(page, env["web_base_url"])
 
     @pytest.fixture
-    def dashboard_page(self, driver, env):
+    def dashboard_page(self, page, env):
         from pages.dashboard_page import DashboardPage
-        return DashboardPage(driver, env["web_base_url"])
+        return DashboardPage(page, env["web_base_url"])
 
     @pytest.fixture
-    def bug_list_page(self, driver, env):
+    def bug_list_page(self, page, env):
         from pages.bug_list_page import BugListPage
-        return BugListPage(driver, env["web_base_url"])
+        return BugListPage(page, env["web_base_url"])
 
     def _wait_notice_item_exists(self, notice_center, notice_title, timeout=15):
-        def _match(d):
-            return notice_center.is_notice_exist(notice_title)
-        WebDriverWait(notice_center.driver, timeout).until(_match, message=f"等待通知【{notice_title}】超时未出现")
+        # 通知条目：.msg-item 里 .msg-title（源码里是 span）含缺陷标题
+        item = notice_center.page.locator(
+            "xpath=//div[contains(@class,'msg-item')]"
+            f"[.//*[contains(@class,'msg-title') and contains(., '{notice_title}')]]"
+        ).first
+        expect(item).to_be_visible(timeout=timeout * 1000)
 
     @allure.title("通知中心：QA提交缺陷 → DEV收到通知，打开通知面板、一键已读")
     def test_notice_center_operations(
@@ -41,7 +43,7 @@ class TestGlobalComponentsUI:
         login_page,
         dashboard_page,
         bug_list_page,
-        driver,
+        page,
         env,
         switch_role
     ):
@@ -70,10 +72,8 @@ class TestGlobalComponentsUI:
                 actual="页面抛出异常"
             )
             bug_list_page.submit_create()
-            # 等待列表加载，同时可增加缺陷出现在列表的校验（可选）
-            WebDriverWait(driver, 20).until(
-                EC.visibility_of_element_located(bug_list_page.SEARCH_TOOLBAR)
-            )
+            # 等缺陷列表工具栏渲染出来，确认弹窗已提交
+            expect(page.locator(".search-toolbar").first).to_be_visible(timeout=20_000)
 
         with allure.step("2. DEV账号登录，进入工作台，打开通知铃铛面板"):
             switch_role("dev01")
@@ -83,16 +83,16 @@ class TestGlobalComponentsUI:
             login_page.wait_until_logged_in()
 
             dashboard_page.open()
-            # 等待导航头部（和你layout源码class对齐：layout__header）
-            notice_center.visible((By.CSS_SELECTOR, ".layout__header"), timeout=15)
+            # 等待导航头部（和 layout 源码 class 对齐：layout__header）
+            notice_center.visible(".layout__header", timeout=15)
             allure.attach(
-                driver.get_screenshot_as_png(),
+                page.screenshot(full_page=True),
                 name="打开通知面板前",
                 attachment_type=allure.attachment_type.PNG
             )
             notice_center.open_panel(timeout=20)
             allure.attach(
-                driver.get_screenshot_as_png(),
+                page.screenshot(full_page=True),
                 name="通知面板展开",
                 attachment_type=allure.attachment_type.PNG
             )
@@ -109,7 +109,5 @@ class TestGlobalComponentsUI:
 
         with allure.step("4. 后置：关闭通知面板（可选）"):
             # 点击页面空白处关闭面板，避免污染后续用例
-            driver.find_element(By.CSS_SELECTOR, ".layout__main").click()
-            WebDriverWait(driver, 3).until(
-                EC.invisibility_of_element_located(notice_center.PANEL)
-            )
+            page.locator(".layout__main").first.click()
+            expect(page.locator(".msg-panel").first).to_be_hidden(timeout=3_000)

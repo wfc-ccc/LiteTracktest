@@ -6,17 +6,17 @@ import pytest
 class TestErrorPagesUI:
 
     @pytest.fixture
-    def error_page(self, driver, env):
+    def error_page(self, page, env):
         from pages.error_page import ErrorPage
-        return ErrorPage(driver, env["web_base_url"])
+        return ErrorPage(page, env["web_base_url"])
 
     @allure.title("验证 404 页面兜底与返回工作台")
-    def test_404_page_not_found(self, error_page, driver, login):
+    def test_404_page_not_found(self, error_page, page, login):
         with allure.step("登录后访问一个不存在路由"):
             admin_token = login("admin")["token"]
-            driver.get(error_page.base_url)
-            driver.execute_script("window.localStorage.setItem('litetrack_token', arguments[0]);", admin_token)
-            driver.refresh()
+            page.goto(error_page.base_url, wait_until="domcontentloaded")
+            page.evaluate("token => localStorage.setItem('litetrack_token', token)", admin_token)
+            page.reload(wait_until="domcontentloaded")
             error_page.open_path("/this-page-does-not-exist-123")
 
         with allure.step("验证 404 拦截与文案"):
@@ -29,26 +29,27 @@ class TestErrorPagesUI:
             error_page.wait_url("/dashboard")
 
     @allure.title("验证 403 越权访问拦截")
-    def test_403_forbidden_access(self, error_page, driver, login):
+    def test_403_forbidden_access(self, error_page, page, login):
         with allure.step("DEV账号，同时写入token和user缓存"):
             dev_data = login("dev01")
-            dev_token = dev_data["token"]
-            dev_user = dev_data["user"]
-            driver.get(error_page.base_url)
-            driver.execute_script("""
-                localStorage.setItem('litetrack_token', arguments[0]);
-                localStorage.setItem('litetrack_user', JSON.stringify(arguments[1]));
-            """, dev_token, dev_user)
-            driver.refresh()
+            page.goto(error_page.base_url, wait_until="domcontentloaded")
+            page.evaluate(
+                """([token, user]) => {
+                    localStorage.setItem('litetrack_token', token);
+                    localStorage.setItem('litetrack_user', JSON.stringify(user));
+                }""",
+                [dev_data["token"], dev_data["user"]],
+            )
+            page.reload(wait_until="domcontentloaded")
 
         with allure.step("dev账号访问仅ADMIN可用的用户管理路由 /users"):
             error_page.open_path("/users")
             print("\n==== 403 DEBUG ====")
-            print("current_url: ", driver.current_url)
+            print("url: ", page.url)
             allure.attach(
-                driver.get_screenshot_as_png(),
+                page.screenshot(full_page=True),
                 name="403页面快照",
-                attachment_type=allure.attachment_type.PNG
+                attachment_type=allure.attachment_type.PNG,
             )
 
         with allure.step("验证 403 拦截"):

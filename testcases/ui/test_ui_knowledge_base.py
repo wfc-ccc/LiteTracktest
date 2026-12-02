@@ -306,7 +306,10 @@ class TestKnowledgeBaseUI:
                 assert kb_page.wait_row(file_name) is True, \
                     f"上传后列表里没有 {file_name}，当前列表：{kb_page.row_files()}"
                 actual = kb_page.get_access_level(file_name)
-                assert actual == tag, \
+                # 前端标签文案是「AI 可检索」（中间有空格），断言常量写的是「AI可检索」，
+                # 这里去掉所有空白再比，避免因为一个空格判红
+                norm = lambda text: "".join((text or "").split())
+                assert norm(actual) == norm(tag), \
                     f"「访问权限」标签应为「{tag}」，实际「{actual}」（选错档位会让可见性断言全错）"
 
             with allure.step("2. 查库核对向量：AI 侧到底能不能检索到"):

@@ -4,8 +4,8 @@
 
 ========== 源码事实（必须对齐，别自己猜） ==========
 1. 布局：`PageTable` 里 `#search` 槽渲染 `.search-toolbar`，
-   左侧 `.search-form`（字段 label「文件名」，input placeholder「搜索文件名」，按钮「搜索」「重置」），
-   右侧 `.action-right` 放「上传知识」按钮 —— 该按钮 v-if="isAdmin"，DEV 看不到（节点不存在，不是 disabled）。
+   左侧 `.filter-form`（字段 label「文件名」，input placeholder「搜索文件名」，按钮「搜索」「重置」），
+   右侧 `.page-actions` 放「上传知识」按钮 —— 该按钮 v-if="isAdmin"，DEV 看不到（节点不存在，不是 disabled）。
 2. 表格列：文件名 / [访问权限，仅 ADMIN 可见] / 上传时间 / 操作（fixed right）。
    行操作只有两个：`查看`（link，一直有）、`删除`（v-if="isAdmin"，DEV 没有）。
 3. 上传弹窗：title「上传知识文件」，字段「文件」(el-upload，`auto-upload=false`，按钮「选择文件」)
@@ -36,124 +36,89 @@ from __future__ import annotations
 import os
 import time
 
-from selenium.common.exceptions import (
-    NoSuchElementException,
-    StaleElementReferenceException,
-    TimeoutException,
-)
-from selenium.webdriver.common.by import By
-from selenium.webdriver.support.ui import WebDriverWait
-
-from pages.base_page import BasePage
-
-# 轮询期间可以容忍的瞬态异常：Vue patch 会把节点换掉，find_elements 可能撞上过期句柄
-WAIT_IGNORED = (NoSuchElementException, StaleElementReferenceException)
+from pages.base_page import BasePage, WaitTimeout
 
 
 class KnowledgeBasePage(BasePage):
 
     # ---------- 页面容器 ----------
-    ROOT = (By.CSS_SELECTOR, ".knowledge-base")
-    SEARCH_TOOLBAR = (By.CSS_SELECTOR, ".search-toolbar")
-    SEARCH_FORM = (By.CSS_SELECTOR, ".search-form")
-    TABLE = (By.CSS_SELECTOR, ".el-table")
+    ROOT = (".knowledge-base")
+    SEARCH_TOOLBAR = (".search-toolbar")
+    SEARCH_FORM = (".filter-form")
+    TABLE = (".el-table")
 
     # ---------- 搜索区 ----------
-    SEARCH_INPUT = (By.CSS_SELECTOR, ".search-form input[placeholder='搜索文件名']")
-    BTN_SEARCH = (
-        By.XPATH,
-        "//div[contains(@class,'search-form')]//button[contains(normalize-space(),'搜索')]",
-    )
-    BTN_RESET = (
-        By.XPATH,
-        "//div[contains(@class,'search-form')]//button[contains(normalize-space(),'重置')]",
-    )
+    SEARCH_INPUT = (".filter-form input[placeholder='搜索文件名']")
+    BTN_SEARCH = ("xpath=" + ("//form[contains(@class,'filter-form')]//button[contains(normalize-space(),'搜索')]"))
+    BTN_RESET = ("xpath=" + ("//form[contains(@class,'filter-form')]//button[contains(normalize-space(),'重置')]"))
 
     # ---------- 上传按钮（v-if isAdmin） ----------
-    BTN_UPLOAD = (
-        By.XPATH,
-        "//div[contains(@class,'action-right')]//button[contains(normalize-space(),'上传知识')]",
-    )
+    BTN_UPLOAD = ("xpath=" + ("//div[contains(@class,'page-actions')]//button[contains(normalize-space(),'上传知识')]"))
 
     # ---------- 表格行 / 行操作 ----------
     # 注意 el-table 的格子是 <td><div class="cell">文本</div></td>，
     # normalize-space() 对 td 会拼上全部子文本，正好等于文件名
-    ROW = (By.XPATH, "//tr[.//td[normalize-space()='{filename}']]")
-    ROW_ACTION_BTN = (
-        By.XPATH,
-        "//tr[.//td[normalize-space()='{filename}']]"
-        "//button[contains(normalize-space(),'{btn_text}')]",
-    )
-    COL_ACCESS_LEVEL_HEADER = (
-        By.XPATH,
-        "//th//div[contains(normalize-space(),'访问权限')]",
-    )
-    EMPTY_BLOCK = (By.CSS_SELECTOR, ".el-table__empty-block")
+    ROW = ("xpath=" + ("//tr[.//td[normalize-space()='{filename}']]"))
+    ROW_ACTION_BTN = ("xpath=" + ("//tr[.//td[normalize-space()='{filename}']]"
+        "//button[contains(normalize-space(),'{btn_text}')]"))
+    COL_ACCESS_LEVEL_HEADER = ("xpath=" + ("//th//div[contains(normalize-space(),'访问权限')]"))
+    EMPTY_BLOCK = (".el-table__empty-block")
 
     # ---------- 上传弹窗 ----------
-    DIALOG = (By.CSS_SELECTOR, ".el-dialog")
-    DIALOG_TITLE = (By.CSS_SELECTOR, ".el-dialog__title")
-    DIALOG_FILE_INPUT = (By.CSS_SELECTOR, ".el-dialog input[type='file']")
-    DIALOG_ACCESS_SELECT = (
-        By.XPATH,
-        "//div[contains(@class,'el-dialog')]//label[contains(normalize-space(),'访问权限')]"
-        "/following-sibling::div//div[contains(@class,'el-select')]",
-    )
-    DIALOG_FOOTER_BTN = (
-        By.XPATH,
-        "//*[contains(@class,'el-dialog__footer')]//button[contains(normalize-space(),'{btn_text}')]",
-    )
-    SELECT_OPTION = (By.CSS_SELECTOR, ".el-select-dropdown__item")
+    DIALOG = (".el-dialog")
+    DIALOG_TITLE = (".el-dialog__title")
+    DIALOG_FILE_INPUT = (".el-dialog input[type='file']")
+    DIALOG_ACCESS_SELECT = ("xpath=" + ("//div[contains(@class,'el-dialog')]//label[contains(normalize-space(),'访问权限')]"
+        "/following-sibling::div//div[contains(@class,'el-select')]"))
+    DIALOG_FOOTER_BTN = ("xpath=" + ("//*[contains(@class,'el-dialog__footer')]//button[contains(normalize-space(),'{btn_text}')]"))
+    SELECT_OPTION = (".el-select-dropdown__item")
 
     # ---------- 详情抽屉 ----------
-    DRAWER = (By.CSS_SELECTOR, ".el-drawer")
-    DRAWER_TITLE = (By.CSS_SELECTOR, ".drawer-header__title")
-    DRAWER_CONTENT = (By.CSS_SELECTOR, ".content-viewer__text")
-    DRAWER_TEXTAREA = (By.CSS_SELECTOR, ".content-viewer textarea")
-    DRAWER_EMPTY = (By.CSS_SELECTOR, ".content-viewer .el-empty")
-    DRAWER_BTN = (
-        By.XPATH,
-        "//div[contains(@class,'el-drawer')]//button[contains(normalize-space(),'{btn_text}')]",
-    )
+    DRAWER = (".el-drawer")
+    DRAWER_TITLE = (".drawer-header__title")
+    DRAWER_CONTENT = (".content-viewer__text")
+    DRAWER_TEXTAREA = (".content-viewer textarea")
+    DRAWER_EMPTY = (".content-viewer .el-empty")
+    DRAWER_BTN = ("xpath=" + ("//div[contains(@class,'el-drawer')]//button[contains(normalize-space(),'{btn_text}')]"))
 
     # ---------- 全局元素 ----------
-    GLOBAL_LOADING = (By.CSS_SELECTOR, ".el-loading-mask")
+    GLOBAL_LOADING = (".el-loading-mask")
     # ElLoading.service({lock:true}) 生成的是全屏遮罩，和表格/抽屉自己的 loading 区分开
-    FULLSCREEN_LOADING = (By.CSS_SELECTOR, ".el-loading-mask.is-fullscreen")
-    MESSAGE = (By.CSS_SELECTOR, ".el-message")
-    MESSAGE_BOX = (By.CSS_SELECTOR, ".el-message-box")
+    FULLSCREEN_LOADING = (".el-loading-mask.is-fullscreen")
+    MESSAGE = (".el-message")
+    MESSAGE_BOX = (".el-message-box")
 
     # ===================================================================
     # 显式等待基础设施
     # ===================================================================
-    @staticmethod
-    def _wait(driver, timeout: float, poll: float = 0.2) -> WebDriverWait:
-        return WebDriverWait(driver, timeout, poll_frequency=poll, ignored_exceptions=WAIT_IGNORED)
+    def _wait(self, _driver=None, timeout: float = 10, poll: float = 0.2):
+        """保留旧签名（老代码仍传 driver），内部换成 Playwright 轮询。"""
+        return self.waiter(timeout, poll)
 
     def _wait_bool(self, cond, timeout: float, poll: float = 0.2) -> bool:
         """cond(driver) -> bool；True 立刻返回 True，超时返回 False。替代手写 while+sleep。"""
         try:
-            self._wait(self.driver, timeout, poll).until(lambda d: True if cond(d) else False)
+            self._wait(None, timeout, poll).until(lambda d: True if cond(d) else False)
             return True
-        except TimeoutException:
+        except WaitTimeout:
             return False
 
     def _visible(self, locator, timeout: float = 0, poll: float = 0.2) -> list:
         """当前可见的元素列表；timeout>0 时用显式等待轮询到出现（返回 [] 表示没等到）。"""
         def _probe(d):
-            return [e for e in d.find_elements(*locator) if self._safe_displayed(e)] or False
+            return [e for e in d.find_elements(locator) if self._safe_displayed(e)] or False
 
         if timeout and timeout > 0:
             try:
-                return self._wait(self.driver, timeout, poll).until(_probe)
-            except TimeoutException:
+                return self._wait(None, timeout, poll).until(_probe)
+            except WaitTimeout:
                 return []
-        return _probe(self.driver) or []
+        return _probe(self.cond_driver()) or []
 
     def wait_gone(self, locator, timeout: float = 15, poll: float = 0.2) -> bool:
         """等元素不再可见（或已从 DOM 移除）。"""
         return self._wait_bool(
-            lambda d: not [e for e in d.find_elements(*locator) if self._safe_displayed(e)],
+            lambda d: not [e for e in d.find_elements(locator) if self._safe_displayed(e)],
             timeout, poll,
         )
 
@@ -170,7 +135,7 @@ class KnowledgeBasePage(BasePage):
         t0 = time.time()
         self.open_path(path)
         self.wait_page_ready()
-        print(f"[KB] ✅ 已打开知识库：{self.driver.current_url}"
+        print(f"[KB] ✅ 已打开知识库：{self.page.url}"
               f"（容器渲染 {time.time() - t0:.1f}s）")
 
         if wait_list:
@@ -187,9 +152,9 @@ class KnowledgeBasePage(BasePage):
         if ok:
             print("[KB] ✅ 知识库容器已渲染")
             return
-        print(f"[KB] ⚠️ 页面未渲染，当前 URL：{self.driver.current_url}")
+        print(f"[KB] ⚠️ 页面未渲染，当前 URL：{self.page.url}")
         raise AssertionError(
-            f"知识库页面没有渲染（{self.driver.current_url}）。"
+            f"知识库页面没有渲染（{self.page.url}）。"
             "若路由不是 /knowledge，请调用 open(path='/xxx') 指定"
         )
 
@@ -199,14 +164,14 @@ class KnowledgeBasePage(BasePage):
     @staticmethod
     def _safe_displayed(el) -> bool:
         try:
-            return bool(el.is_displayed())
+            return bool(el.is_visible())
         except Exception:
             return False
 
     @staticmethod
     def _txt(el) -> str:
         try:
-            return " ".join((el.text or "").split())
+            return " ".join((el.inner_text() or "").split())
         except Exception:
             return ""
 
@@ -223,17 +188,15 @@ class KnowledgeBasePage(BasePage):
         但真实点击会被拦截。这正是「进页面后要卡一会儿才能点上传」的原因。
         """
         try:
-            return bool(self.driver.execute_script(
-                """
-                const el = arguments[0];
-                const r = el.getBoundingClientRect();
+            return bool(el.evaluate(
+                """node => {
+                const r = node.getBoundingClientRect();
                 if (!r || r.width === 0 || r.height === 0) return false;
                 const x = r.left + r.width / 2, y = r.top + r.height / 2;
                 const top = document.elementFromPoint(x, y);
                 if (!top) return false;
-                return top === el || el.contains(top) || top.contains(el);
-                """,
-                el,
+                return top === node || node.contains(top) || top.contains(node);
+                }"""
             ))
         except Exception:
             return False
@@ -248,15 +211,15 @@ class KnowledgeBasePage(BasePage):
         t0 = time.time()
 
         def _ready(d):
-            for e in d.find_elements(*locator):
+            for e in d.find_elements(locator):
                 if self._safe_displayed(e) and self._unoccluded(e):
                     return e
             return False
 
         try:
-            el = self._wait(self.driver, timeout, poll).until(_ready)
-        except TimeoutException:
-            masks = [m for m in self.driver.find_elements(*self.FULLSCREEN_LOADING)
+            el = self._wait(None, timeout, poll).until(_ready)
+        except WaitTimeout:
+            masks = [m for m in self.locs(self.FULLSCREEN_LOADING)
                      if self._safe_displayed(m)]
             self.dump_list(tag=f"等待「{tag or locator}」可点超时")
             raise AssertionError(
@@ -269,23 +232,23 @@ class KnowledgeBasePage(BasePage):
 
     def _click_el(self, el) -> None:
         try:
-            self.driver.execute_script("arguments[0].scrollIntoView({block:'center'});", el)
+            el.scroll_into_view_if_needed()
         except Exception:
             pass
         try:
             el.click()
         except Exception:
-            self.driver.execute_script("arguments[0].click();", el)
+            el.evaluate("node => node.click()")
 
     def is_element_visible(self, locator, timeout: int = 0) -> bool:
         """元素当前是否可见（timeout>0 时轮询）。DEV 看不到的按钮会直接返回 False。"""
         if timeout:
             return bool(self._visible(locator, timeout=timeout))
-        return any(self._safe_displayed(e) for e in self.driver.find_elements(*locator))
+        return any(self._safe_displayed(e) for e in self.locs(locator))
 
     def _masks(self, locator, d=None) -> list:
-        d = d or self.driver
-        return [m for m in d.find_elements(*locator) if self._safe_displayed(m)]
+        d = d or self.cond_driver()
+        return [m for m in d.find_elements(locator) if self._safe_displayed(m)]
 
     def wait_loading_off(self, timeout: int = 120, appear: float = 3.0,
                          poll: float = 0.4) -> None:
@@ -329,15 +292,15 @@ class KnowledgeBasePage(BasePage):
     def wait_message(self, keyword: str, timeout: int = 20) -> str:
         """等 toast 出现（找不到会抛，提示当前所有 toast）"""
         def _match(d):
-            for m in d.find_elements(*self.MESSAGE):
+            for m in d.find_elements(self.MESSAGE):
                 if self._safe_displayed(m) and keyword in self._txt(m):
                     return self._txt(m)
             return False
 
         try:
-            text = self._wait(self.driver, timeout, poll=0.15).until(_match)
-        except TimeoutException:
-            seen = [self._txt(m) for m in self.driver.find_elements(*self.MESSAGE)
+            text = self._wait(None, timeout, poll=0.15).until(_match)
+        except WaitTimeout:
+            seen = [self._txt(m) for m in self.locs(self.MESSAGE)
                     if self._safe_displayed(m)]
             raise AssertionError(f"没等到提示「{keyword}」，当前提示：{seen}")
         print(f"[KB] ✅ 提示：{text}")
@@ -359,16 +322,15 @@ class KnowledgeBasePage(BasePage):
         Selenium 的 clear() 在 Element Plus 的 el-input 上不一定能让 v-model 同步，
         再 send_keys 就会出现「旧值 + 新值」拼在一起，搜索直接返回 0 条。
         """
-        self.driver.execute_script(
-            """
-            const el = arguments[0], val = arguments[1];
+        el.evaluate(
+            """(node, val) => {
             const setter = Object.getOwnPropertyDescriptor(
                 window.HTMLInputElement.prototype, 'value').set;
-            setter.call(el, val);
-            el.dispatchEvent(new Event('input', {bubbles: true}));
-            el.dispatchEvent(new Event('change', {bubbles: true}));
-            """,
-            el, value,
+            setter.call(node, val);
+            node.dispatchEvent(new Event('input', {bubbles: true}));
+            node.dispatchEvent(new Event('change', {bubbles: true}));
+            }""",
+            value,
         )
 
     def search(self, keyword: str, timeout: int = 20) -> None:
@@ -385,7 +347,7 @@ class KnowledgeBasePage(BasePage):
 
         try:
             el.click()
-            el.send_keys(keyword)
+            el.fill(keyword)
         except Exception:
             self._force_input_value(el, keyword)
 
@@ -399,8 +361,7 @@ class KnowledgeBasePage(BasePage):
         if btns:
             self._click_el(btns[0])
         else:
-            from selenium.webdriver.common.keys import Keys
-            el.send_keys(Keys.ENTER)
+            el.press("Enter")
 
         # 结果以 wait_row / row_exists 的轮询为准，这里只等 loading 撤掉
         self.wait_list_idle(timeout=timeout)
@@ -418,7 +379,7 @@ class KnowledgeBasePage(BasePage):
 
     def wait_row(self, filename: str, timeout: int = 20) -> bool:
         """等文件名出现在列表里"""
-        loc = (self.ROW[0], self.ROW[1].replace("{filename}", filename))
+        loc = self.ROW.replace("{filename}", filename)
         if self._visible(loc, timeout=timeout):
             print(f"[KB] ✅ 列表出现文件：{filename}")
             return True
@@ -427,29 +388,29 @@ class KnowledgeBasePage(BasePage):
 
     def row_exists(self, filename: str, timeout: float = 0) -> bool:
         """列表里是否有这行；timeout>0 时轮询（表格重渲染有延迟，别立即判空）"""
-        loc = (self.ROW[0], self.ROW[1].replace("{filename}", filename))
+        loc = self.ROW.replace("{filename}", filename)
         return bool(self._visible(loc, timeout=timeout))
 
     def row_files(self) -> list:
         """当前页所有文件名（第一列）"""
         out = []
-        for tr in self.driver.find_elements(By.CSS_SELECTOR, ".el-table__body tr"):
-            tds = tr.find_elements(By.CSS_SELECTOR, "td")
+        for tr in self.locs(".el-table__body tr"):
+            tds = tr.find_elements("td")
             if tds:
                 out.append(self._txt(tds[0]))
         return out
 
     def row_action_texts(self, filename: str) -> list:
-        loc = (self.ROW[0], self.ROW[1].replace("{filename}", filename))
+        loc = self.ROW.replace("{filename}", filename)
         rows = self._visible(loc)
         if not rows:
             return []
-        return [self._txt(b) for b in rows[0].find_elements(By.TAG_NAME, "button")
+        return [self._txt(b) for b in rows[0].find_elements("button")
                 if self._safe_displayed(b)]
 
     def first_row_action_texts(self) -> list:
-        for tr in self.driver.find_elements(By.CSS_SELECTOR, ".el-table__body tr"):
-            btns = [self._txt(b) for b in tr.find_elements(By.TAG_NAME, "button")
+        for tr in self.locs(".el-table__body tr"):
+            btns = [self._txt(b) for b in tr.find_elements("button")
                     if self._safe_displayed(b)]
             if btns:
                 return btns
@@ -462,20 +423,19 @@ class KnowledgeBasePage(BasePage):
         写死下标必错位。直接在这一行里找 el-tag，按角色天然对齐。
         DEV/QA 没有这列 → 返回空串，用例据此断言「员工看不到访问权限」。
         """
-        loc = (self.ROW[0], self.ROW[1].replace("{filename}", filename))
+        loc = self.ROW.replace("{filename}", filename)
         rows = self._visible(loc, timeout=timeout)
         if not rows:
             raise AssertionError(f"列表里没有文件「{filename}」，"
                                  f"当前列表：{self.row_files()}")
-        tags = [t for t in rows[0].find_elements(By.CSS_SELECTOR, ".el-tag")
+        tags = [t for t in rows[0].find_elements(".el-tag")
                 if self._safe_displayed(t)]
         return self._txt(tags[0]) if tags else ""
 
     def click_row_action(self, filename: str, btn_text: str, timeout: int = 20) -> None:
         if not self.wait_row(filename, timeout=timeout):
             raise AssertionError(f"列表里没有文件「{filename}」")
-        loc = (self.ROW_ACTION_BTN[0],
-               self.ROW_ACTION_BTN[1]
+        loc = (self.ROW_ACTION_BTN
                .replace("{filename}", filename)
                .replace("{btn_text}", btn_text))
         btns = self._visible(loc, timeout=10)
@@ -489,7 +449,7 @@ class KnowledgeBasePage(BasePage):
 
     def dump_list(self, tag: str = "当前列表") -> None:
         files = self.row_files()
-        empty = any(self._safe_displayed(e) for e in self.driver.find_elements(*self.EMPTY_BLOCK))
+        empty = any(self._safe_displayed(e) for e in self.locs(self.EMPTY_BLOCK))
         print(f"[KB] {tag}：共 {len(files)} 行{'（空表）' if empty else ''} → {files}")
 
     # ===================================================================
@@ -497,11 +457,11 @@ class KnowledgeBasePage(BasePage):
     # ===================================================================
     def dialog(self, keyword: str = "上传知识文件", timeout: int = 15):
         def _find(d):
-            for dlg in d.find_elements(*self.DIALOG):
+            for dlg in d.find_elements(self.DIALOG):
                 if not self._safe_displayed(dlg):
                     continue
                 title = ""
-                for t in dlg.find_elements(*self.DIALOG_TITLE):
+                for t in dlg.find_elements(self.DIALOG_TITLE):
                     title = self._txt(t)
                     if title:
                         break
@@ -510,9 +470,9 @@ class KnowledgeBasePage(BasePage):
             return False
 
         try:
-            return self._wait(self.driver, timeout, poll=0.2).until(_find)
-        except TimeoutException:
-            titles = [self._txt(t) for t in self.driver.find_elements(*self.DIALOG_TITLE)
+            return self._wait(None, timeout, poll=0.2).until(_find)
+        except WaitTimeout:
+            titles = [self._txt(t) for t in self.locs(self.DIALOG_TITLE)
                       if self._safe_displayed(t)]
             raise AssertionError(f"没有等到标题含「{keyword}」的弹窗，当前弹窗标题：{titles}")
 
@@ -540,7 +500,7 @@ class KnowledgeBasePage(BasePage):
         norm = "".join(btn_text.split())
 
         def _find(driver):
-            for b in d.find_elements(By.TAG_NAME, "button"):
+            for b in d.find_elements("button"):
                 if not self._safe_displayed(b):
                     continue
                 t = "".join(self._txt(b).split())
@@ -551,10 +511,10 @@ class KnowledgeBasePage(BasePage):
             return False
 
         try:
-            return self._wait(self.driver, timeout, poll=0.2).until(_find)
-        except TimeoutException:
+            return self._wait(None, timeout, poll=0.2).until(_find)
+        except WaitTimeout:
             diag = []
-            for b in d.find_elements(By.TAG_NAME, "button"):
+            for b in d.find_elements("button"):
                 if not self._safe_displayed(b):
                     continue
                 t = "".join(self._txt(b).split())
@@ -577,7 +537,7 @@ class KnowledgeBasePage(BasePage):
         传入「AI可检索」会命中选项 1（全员访问）而不报错——静默选错权限，
         后面的可见性断言全跟着错。所以打分：完全相等 > 前缀 > 包含。
         """
-        sel = dlg.find_elements(*self.DIALOG_ACCESS_SELECT)
+        sel = dlg.find_elements(self.DIALOG_ACCESS_SELECT)
         if not sel:
             raise AssertionError("弹窗里没找到「访问权限」下拉")
         self._click_el(sel[0])
@@ -596,7 +556,7 @@ class KnowledgeBasePage(BasePage):
 
         def _pick(driver):
             best, best_score = None, 0
-            for o in driver.find_elements(*self.SELECT_OPTION):
+            for o in driver.find_elements(self.SELECT_OPTION):
                 if not self._safe_displayed(o):
                     continue
                 s = _score(self._txt(o))
@@ -605,11 +565,11 @@ class KnowledgeBasePage(BasePage):
             return best if best_score else False
 
         try:
-            opt = self._wait(self.driver, timeout, poll=0.15).until(_pick)
-        except TimeoutException:
+            opt = self._wait(None, timeout, poll=0.15).until(_pick)
+        except WaitTimeout:
             raise AssertionError(
                 f"访问权限下拉里没有匹配「{access_level}」的选项，"
-                f"可见选项：{[self._txt(o) for o in self.driver.find_elements(*self.SELECT_OPTION)]}"
+                f"可见选项：{[self._txt(o) for o in self.locs(self.SELECT_OPTION)]}"
             )
         self._click_el(opt)
         print(f"[KB] 访问权限选「{self._txt(opt)}」")
@@ -620,10 +580,14 @@ class KnowledgeBasePage(BasePage):
         abs_path = os.path.abspath(file_path)
         if not os.path.isfile(abs_path):
             raise FileNotFoundError(f"文件不存在：{abs_path}")
-        inputs = d.find_elements(*self.DIALOG_FILE_INPUT)
+        # d 是弹窗元素时，相对定位 "input[type='file']" 就能命中；
+        # 只有 d 是页面级对象时才需要带 .el-dialog 前缀
+        inputs = d.find_elements("input[type='file']")
+        if not inputs:
+            inputs = self.locs(self.DIALOG_FILE_INPUT)
         if not inputs:
             raise AssertionError("弹窗里没有 input[type='file']")
-        inputs[0].send_keys(abs_path)
+        inputs[0].set_input_files(abs_path)
         print(f"[KB] 已选择文件：{abs_path}")
 
     def upload_file(self, file_path: str, access_level: str = "", timeout: int = 60) -> None:
@@ -631,7 +595,7 @@ class KnowledgeBasePage(BasePage):
         dlg = self.dialog()
         self.select_file(file_path, dlg)
 
-        if not self._visible((By.CSS_SELECTOR, ".el-upload-list__item"), timeout=10):
+        if not self._visible((".el-upload-list__item"), timeout=10):
             print("[KB] ⚠️ 文件项未出现在上传列表，继续尝试提交")
 
         if access_level:
@@ -670,8 +634,8 @@ class KnowledgeBasePage(BasePage):
         print(f"[KB] ✅ 详情抽屉已打开（{filename}）")
 
     def _dump_drawer_state(self, tag: str = "抽屉状态") -> None:
-        drawers = self.driver.find_elements(*self.DRAWER)
-        overlays = self.driver.find_elements(By.CSS_SELECTOR, ".el-overlay")
+        drawers = self.locs(self.DRAWER)
+        overlays = self.locs(".el-overlay")
         print(f"[KB] {tag}：.el-drawer={len(drawers)}，.el-overlay={len(overlays)}")
         for d in drawers:
             print(f"[KB]   drawer class={d.get_attribute('class')} "
@@ -682,7 +646,7 @@ class KnowledgeBasePage(BasePage):
 
     def drawer_title(self) -> str:
         dr = self.drawer()
-        ts = dr.find_elements(*self.DRAWER_TITLE)
+        ts = dr.find_elements(self.DRAWER_TITLE)
         return self._txt(ts[0]) if ts else ""
 
     def wait_drawer_content(self, timeout: int = 30) -> None:
@@ -692,15 +656,15 @@ class KnowledgeBasePage(BasePage):
             raise AssertionError("详情抽屉没有打开（点击「查看」后一直不可见）")
 
         def _ready(d):
-            drawers = [x for x in d.find_elements(*self.DRAWER) if self._safe_displayed(x)]
+            drawers = [x for x in d.find_elements(self.DRAWER) if self._safe_displayed(x)]
             if not drawers:
                 return False          # 可能正在关闭，继续等到超时再判定
             dr = drawers[0]
             if self._masks(self.GLOBAL_LOADING, dr):
                 return False
-            return bool(dr.find_elements(*self.DRAWER_CONTENT)
-                        or dr.find_elements(*self.DRAWER_TEXTAREA)
-                        or dr.find_elements(*self.DRAWER_EMPTY))
+            return bool(dr.find_elements(self.DRAWER_CONTENT)
+                        or dr.find_elements(self.DRAWER_TEXTAREA)
+                        or dr.find_elements(self.DRAWER_EMPTY))
 
         if not self._wait_bool(_ready, timeout, poll=0.2):
             self._dump_drawer_state("抽屉内容加载超时")
@@ -710,18 +674,18 @@ class KnowledgeBasePage(BasePage):
         """查看态取正文；编辑态取 textarea 的值"""
         self.wait_drawer_content()
         dr = self.drawer()
-        ta = dr.find_elements(*self.DRAWER_TEXTAREA)
+        ta = dr.find_elements(self.DRAWER_TEXTAREA)
         if ta:
             return ta[0].get_attribute("value") or ""
-        node = dr.find_elements(*self.DRAWER_CONTENT)
+        node = dr.find_elements(self.DRAWER_CONTENT)
         return self._txt(node[0]) if node else ""
 
     def click_drawer_btn(self, btn_text: str, timeout: int = 15) -> None:
-        loc = (self.DRAWER_BTN[0], self.DRAWER_BTN[1].replace("{btn_text}", btn_text))
+        loc = self.DRAWER_BTN.replace("{btn_text}", btn_text)
         btns = self._visible(loc, timeout=timeout)
         if not btns:
             dr = self.drawer()
-            here = [self._txt(b) for b in dr.find_elements(By.TAG_NAME, "button")
+            here = [self._txt(b) for b in dr.find_elements("button")
                     if self._safe_displayed(b)]
             raise AssertionError(f"抽屉里没有按钮「{btn_text}」，当前按钮：{here}")
         self._click_el(btns[0])
@@ -731,8 +695,8 @@ class KnowledgeBasePage(BasePage):
         try:
             self.click_drawer_btn("关闭", timeout=timeout)
         except AssertionError:
-            self.driver.execute_script(
-                "document.dispatchEvent(new KeyboardEvent('keydown', {key:'Escape', bubbles:true}));"
+            self.page.evaluate(
+                "document.dispatchEvent(new KeyboardEvent('keydown', {key:'Escape', bubbles:true}))"
             )
         if self.wait_gone(self.DRAWER, timeout=timeout, poll=0.2):
             print("[KB] ✅ 抽屉已关闭")
@@ -744,11 +708,8 @@ class KnowledgeBasePage(BasePage):
         if not tas:
             raise AssertionError("当前不在编辑态（抽屉里没有 textarea）")
         ta = tas[0]
-        try:
-            ta.clear()
-        except Exception:
-            self.driver.execute_script("arguments[0].value='';", ta)
-        ta.send_keys(content)
+        ta.fill("")
+        ta.fill(content)
         print(f"[KB] 已填写编辑内容（{len(content)} 字符）")
 
     def view_file(self, filename: str, timeout: int = 20) -> str:
@@ -765,7 +726,7 @@ class KnowledgeBasePage(BasePage):
             raise AssertionError("删除确认框没有弹出")
 
         label = "确认删除" if confirm else "取消"
-        for b in boxes[0].find_elements(By.TAG_NAME, "button"):
+        for b in boxes[0].find_elements("button"):
             if self._safe_displayed(b) and label in self._txt(b):
                 self._click_el(b)
                 print(f"[KB] 删除确认框点「{label}」")
@@ -825,9 +786,7 @@ class KnowledgeBasePage(BasePage):
     # ===================================================================
     def local_storage(self) -> dict:
         try:
-            return self.driver.execute_script(
-                "return Object.assign({}, window.localStorage);"
-            ) or {}
+            return self.page.evaluate("() => Object.assign({}, window.localStorage)") or {}
         except Exception as e:
             return {"__error__": str(e)}
 
@@ -846,13 +805,13 @@ class KnowledgeBasePage(BasePage):
         return null;
         """
         try:
-            return self.driver.execute_script(js)
+            return self.page.evaluate("() => {" + js + "}")
         except Exception:
             return None
 
     def debug_identity(self, tag: str = "身份诊断") -> None:
         print(f"[KB-AUTH] ---- {tag} ----")
-        print(f"[KB-AUTH] URL = {self.driver.current_url}")
+        print(f"[KB-AUTH] URL = {self.page.url}")
         for k, v in self.local_storage().items():
             print(f"[KB-AUTH] localStorage[{k}] = {str(v)[:200]}")
         print(f"[KB-AUTH] 探测到的 role = {self.current_role()!r}")
@@ -860,3 +819,5 @@ class KnowledgeBasePage(BasePage):
         print(f"[KB-AUTH] 访问权限列可见 = {self.is_element_visible(self.COL_ACCESS_LEVEL_HEADER)}")
         print(f"[KB-AUTH] 列表行数 = {len(self.row_files())} → {self.row_files()[:5]}")
         print("[KB-AUTH] --------------------")
+
+

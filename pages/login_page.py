@@ -1,18 +1,18 @@
-"""登录页 POM。
+"""登录页 POM（Playwright）。
 
 源码是 src/views/Login.vue。
 页面没有 data-test，定位器用登录卡片上稳定的 class、placeholder 以及 Element Plus 的默认类名。
 
-【本版新增】账号查找、登录后跳转校验、失败诊断全部收进本页面对象，
+账号查找、登录后跳转校验、失败诊断全部收进本页面对象，
 用例只调 `login_page.login_as(env, "pm01")`，不用自己拼 assert / 抓 toast。
 """
 from __future__ import annotations
 
-from selenium.webdriver.common.by import By
-from selenium.webdriver.support.wait import WebDriverWait
+import re
+
+from playwright.sync_api import Page, expect
 
 from pages.base_page import BasePage
-from utils.waits import wait_for_url_contains
 
 
 class LoginFailed(AssertionError):
@@ -25,39 +25,37 @@ class LoginFailed(AssertionError):
 
 class LoginPage(BasePage):
     # ================= 元素定位器 =================
-    TITLE = (By.CSS_SELECTOR, ".login__title")
-    USERNAME = (By.CSS_SELECTOR, ".login__card input[placeholder='请输入用户名']")
-    PASSWORD = (By.CSS_SELECTOR, ".login__card input[placeholder='请输入密码']")
-    SUBMIT = (By.CSS_SELECTOR, "button.login__submit")
+    TITLE = ".login__title"
+    USERNAME = ".login__card input[placeholder='请输入用户名']"
+    PASSWORD = ".login__card input[placeholder='请输入密码']"
+    SUBMIT = "button.login__submit"
 
     # 表单校验错误提示 (Element Plus 默认类名)
-    FORM_ERROR = (By.CSS_SELECTOR, ".el-form-item__error")
+    FORM_ERROR = ".el-form-item__error"
 
     # 全局轻提示 (挂在 body 上，不在表单内)
-    MESSAGE_TOAST = (By.CSS_SELECTOR, ".el-message__content")
+    MESSAGE_TOAST = ".el-message__content"
 
     # 登录成功后布局顶栏，见 layout/Navbar.vue
-    NAVBAR_TITLE = (By.CSS_SELECTOR, ".navbar__title")
-    NAVBAR_NAME = (By.CSS_SELECTOR, ".navbar__name")
+    NAVBAR_TITLE = ".navbar__title"
+    NAVBAR_NAME = ".navbar__name"
+
+    def __init__(self, page: Page, base_url: str):
+        super().__init__(page, base_url)
 
     # ================= 页面动作 =================
     def open(self) -> None:
-        """打开登录页：先清空本地token，避免路由守卫自动跳转dashboard"""
-        # 🌟 核心修复：如果当前还是 data:, 空白页，必须先访问一次真实域名建立 origin
-        if not self.driver.current_url.startswith(self.base_url):
-            self.driver.get(self.base_url)
+        """打开登录页：先清空本地 token，避免路由守卫自动跳转 dashboard。"""
+        if not self.page.url.startswith(self.base_url):
+            self.page.goto(self.base_url, wait_until="domcontentloaded")
 
-        # 此时可以安全地清除存储和 Cookie 了
-        self.driver.execute_script("window.localStorage.clear();")
-        self.driver.execute_script("window.sessionStorage.clear();")
-        self.driver.delete_all_cookies()
+        # 清存储 + Cookie（Playwright 直接在当前 origin 上执行，不需要先建立页面）
+        self.page.evaluate("() => { localStorage.clear(); sessionStorage.clear(); }")
+        self.page.context.clear_cookies()
 
         self.open_path("/login")
-        # 等待路由稳定，确认没有被重定向到dashboard
-        WebDriverWait(self.driver, 10).until(
-            lambda d: "/dashboard" not in d.current_url
-        )
-        # 等待登录标题元素
+        # 等路由稳定，确认没有被重定向回 dashboard
+        expect(self.page).not_to_have_url(re.compile(r"/dashboard"), timeout=10_000)
         self.visible(self.TITLE)
 
     def wait_login_page_display(self, timeout: int = 10) -> None:
@@ -74,25 +72,22 @@ class LoginPage(BasePage):
         """执行登录动作（使用密码框回车提交），对应源码的 @keyup.enter"""
         self.type_text(self.USERNAME, username)
         self.type_text(self.PASSWORD, password)
-        # 按回车键
-        self.visible(self.PASSWORD).send_keys("\n")
+        self.press(self.PASSWORD, "Enter")
 
     def wait_until_logged_in(self) -> str:
         """等待进入工作台，返回顶栏显示的姓名。"""
-        wait_for_url_contains(self.driver, "/dashboard")
+        self.wait_url("/dashboard")
         self.visible(self.NAVBAR_TITLE)
-        return self.visible(self.NAVBAR_NAME).text.strip()
+        return self.text_of(self.NAVBAR_NAME)
 
     def logout(self) -> None:
         """清掉本地令牌后回到登录页，用于用例中途切换身份。
 
         路由守卫只认 localStorage['litetrack_token']，不清掉时访问 /login 会被弹回工作台。
         """
-        # 🌟 核心修复：确保在真实页面上清空 Token
-        if not self.driver.current_url.startswith(self.base_url):
-            self.driver.get(self.base_url)
-
-        self.driver.execute_script("window.localStorage.clear()")
+        if not self.page.url.startswith(self.base_url):
+            self.page.goto(self.base_url, wait_until="domcontentloaded")
+        self.page.evaluate("() => localStorage.clear()")
         self.open()
 
     # ================= 账号与登录编排（用例直接调用） =================
@@ -118,14 +113,15 @@ class LoginPage(BasePage):
         """把页面上的 toast / 表单校验错误抓成一行，用于登录失败诊断。"""
         parts = []
         for sel in (".el-message__content", ".el-form-item__error"):
-            for e in self.driver.find_elements(By.CSS_SELECTOR, sel):
+            for el in self.locator(sel).all():
                 try:
-                    if e.is_displayed():
-                        t = (e.text or "").strip()
-                        if t:
-                            parts.append(f"{sel}={t!r}")
+                    if not el.is_visible():
+                        continue
+                    t = el.inner_text().strip()
                 except Exception:
                     continue
+                if t:
+                    parts.append(f"{sel}={t!r}")
         return "; ".join(parts) or "（页面上没有 toast / 表单错误）"
 
     def login_as(self, env: dict, account_key: str) -> str:
@@ -142,7 +138,7 @@ class LoginPage(BasePage):
             name = self.wait_until_logged_in()
         except Exception as e:
             raise LoginFailed(
-                f"{account_key} 登录后没有进入 /dashboard，当前 URL={self.driver.current_url}；"
+                f"{account_key} 登录后没有进入 /dashboard，当前 URL={self.page.url}；"
                 f"提示：{self.get_error_detail()}"
             ) from e
         print(f"[LOGIN] {account_key} 登录成功，顶栏姓名 = {name!r}")
@@ -151,8 +147,8 @@ class LoginPage(BasePage):
     # ================= 断言辅助 =================
     def get_form_error_text(self) -> str:
         """获取表单的校验错误信息（用于测试必填、密码长度等前端校验）"""
-        return self.visible(self.FORM_ERROR).text.strip()
+        return self.text_of(self.FORM_ERROR)
 
     def get_message_text(self) -> str:
         """获取全局提示信息（如 '欢迎回来' 或者 '用户名或密码错误'）"""
-        return self.visible(self.MESSAGE_TOAST).text.strip()
+        return self.text_of(self.MESSAGE_TOAST)

@@ -1,19 +1,21 @@
 """数据统计看板 UI 用例。
 
-两个身份各一条：ADMIN 看全局视角，DEV 看「我的」个人视角（数据隔离的正反向断言）。
+两个身份各一条：ADMIN 看项目整体，DEV 看本项目内属于自己的任务与缺陷。
 ECharts 画在 Canvas 里读不到图内数据，所以只断言卡片 label/数值 + 图表卡片标题。
 
 账号查找、登录跳转校验、失败诊断、标题等待与归一，全部在页面对象里：
     login_page.login_as(env, "admin")        → pages/login_page.py
     stats_page.check_titles(...)             → pages/stats_page.py
     stats_page.check_cards(...)              → pages/stats_page.py
-这里只留业务断言：标题期望列表、反向隔离、D 空状态对照。
+这里只留业务断言：标题期望列表、数据口径、空状态对照。
 
-标题文案对齐 src/views/stats/Stats.vue 的三个 computed：
-    bugStatusChartTitle  ADMIN「缺陷状态分布」   / DEV·QA「我的缺陷状态分布」
-    memberChartTitle     ADMIN「成员任务完成情况」/ DEV·QA「我的任务完成情况」
-    bugTrendChartTitle   ADMIN「近 7 天缺陷趋势」 / DEV·QA「我近 7 天缺陷趋势」
-    第 4 张写死「任务优先级分布」
+【本版对齐 src/views/Stats.vue 的改动】
+1. 四张卡统一文案，个人视角不再加「我的」前缀：任务总数 / 缺陷总数 / 任务完成率 / 缺陷关闭率；
+2. 四张图标题同样去掉「我的」：
+   缺陷状态分布 / 任务完成情况 / 近 7 天缺陷趋势 / 任务优先级分布；
+3. 「任务完成情况」两个视角同名：管理端按负责人分组，个人端只有自己一组（标题不再随角色变化）；
+4. 页头只剩「统计报表」标题 + 右侧项目下拉，原来那句
+   「仅统计进行中的项目，且只含与我相关的任务与缺陷」已删除，用例不再断言它。
 """
 from __future__ import annotations
 
@@ -23,10 +25,11 @@ import pytest
 pytestmark = pytest.mark.ui
 
 # 期望标题（不带空格；页面对象会先 norm 再比，所以「近 7 天」也能对上）
-ADMIN_TITLES = ["缺陷状态分布", "成员任务完成情况", "近7天缺陷趋势", "任务优先级分布"]
-DEV_TITLES = ["我的缺陷状态分布", "我的任务完成情况", "我近7天缺陷趋势", "任务优先级分布"]
+# 个人视角与管理视角标题已统一，不再有「我的」版本
+ADMIN_TITLES = ["缺陷状态分布", "任务完成情况", "近7天缺陷趋势", "任务优先级分布"]
+DEV_TITLES = ["缺陷状态分布", "任务完成情况", "近7天缺陷趋势", "任务优先级分布"]
 
-# statCards 顺序：前两张数值卡、后两张百分比卡
+# statCards 顺序：前两张数值卡、后两张百分比卡；个人视角同样不带「我的」
 CARD_LABELS = ["任务总数", "缺陷总数", "任务完成率", "缺陷关闭率"]
 PERCENT_CARDS = ["任务完成率", "缺陷关闭率"]
 
@@ -47,7 +50,7 @@ class TestStatsReportUI:
             login_page.login_as(env, "admin")
             stats_page.open()
 
-        with allure.step("验证图表标题（全局视角，逐个精确比对）"):
+        with allure.step("验证图表标题（项目整体视角，逐个精确比对）"):
             titles = stats_page.check_titles(ADMIN_TITLES, "ADMIN")
 
         with allure.step("ADMIN 不应出现个人视角的标题"):
@@ -57,10 +60,15 @@ class TestStatsReportUI:
         with allure.step("验证卡片 label 顺序、数值已渲染、数值形态"):
             stats_page.check_cards(CARD_LABELS, PERCENT_CARDS)
 
+        with allure.step("页头不应再出现「仅统计进行中的项目」这类说明"):
+            desc = stats_page.norm(stats_page.get_page_desc())
+            print(f"[STATS] page-desc = {desc!r}")
+            assert "仅统计进行中" not in desc, f"页头说明应已删除，实际 {desc!r}"
+
         with allure.step("打印页面事实，方便日后核对文案"):
             stats_page.debug_dump()
 
-    @allure.title("DEV 视图：验证『我的』专属图表标题与数据隔离")
+    @allure.title("DEV 视图：标题与卡片同样不带「我的」，但口径只算自己")
     def test_stats_dev_view(self, env, stats_page, login_page):
         with allure.step("DEV 登录并打开统计报表"):
             login_page.login_as(env, "dev01")
@@ -69,15 +77,10 @@ class TestStatsReportUI:
         with allure.step("验证图表标题（个人视角，逐个精确比对）"):
             titles = stats_page.check_titles(DEV_TITLES, "DEV")
 
-        with allure.step("确认没有出现全局视角的字样"):
+        with allure.step("个人视角的标题/卡片同样不带「我的」"):
             joined = stats_page.norm("".join(titles))
-            for bad in ("全体成员", "所有成员", "成员任务完成情况"):
-                assert stats_page.norm(bad) not in joined, \
-                    f"DEV 视图里出现了全局视角标题「{bad}」：{titles!r}"
+            assert "我的" not in joined, f"DEV 视图标题不应再带「我的」：{titles!r}"
 
-        with allure.step("DEV 也能看到同样的 4 张统计卡片（statCards 不按角色区分）"):
+        with allure.step("验证卡片 label 与数值形态（文案与 ADMIN 一致）"):
             stats_page.check_cards(CARD_LABELS, PERCENT_CARDS)
 
-        with allure.step("标题与空状态对照（标题是 computed，不受有无数据影响）"):
-            for i, title in enumerate(titles):
-                print(f"[STATS] 第 {i + 1} 张图 {title!r}，空状态={stats_page.is_chart_empty(i)}")
